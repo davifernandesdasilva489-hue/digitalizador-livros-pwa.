@@ -257,6 +257,7 @@
   async function runSpellingReview() {
     const page = selectedPage();
     if (!page) return;
+    const pageId = page.id;
     updateCurrentPageFromForm();
     await saveProject();
     const text = $('pageTextInput').value;
@@ -267,6 +268,7 @@
     renderSpellcheckPanel('Carregando o dicionário VERO pt-BR. Na primeira utilização, é necessário estar conectado à internet; os arquivos ficam guardados neste aparelho para as próximas verificações.');
     try {
       const dictionary = await ensurePortugueseDictionary();
+      if (!selectedPage() || selectedPage().id !== pageId) return;
       $('spellcheckStatus').textContent = 'Dicionário carregado. Analisando as palavras desta página…';
       const tokens = text.match(/[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*/gu) || [];
       const unique = new Map();
@@ -282,17 +284,17 @@
         if (Array.from(normalized).length < 3 || /^\p{Lu}+$/u.test(entry.word)) continue;
         if (dictionary.check(entry.word) || dictionary.check(normalized)) continue;
         issues.push({...entry, suggestions:dictionary.suggest(normalized).slice(0,3)});
-        if (issues.length >= 100) break;
+        if (issues.length >= 50) break;
       }
       state.spellIssues = issues;
       if (!issues.length) {
         renderSpellcheckPanel('Nenhuma palavra suspeita foi encontrada pelo VERO nesta página. Isso não garante que o OCR esteja correto; compare a transcrição com a imagem.');
       } else {
-        const suffix = issues.length >= 100 ? ' (lista limitada às primeiras 100 palavras)' : '';
+        const suffix = issues.length >= 50 ? ' (lista limitada às primeiras 50 palavras)' : '';
         renderSpellcheckPanel(issues.length + ' palavra(s) não encontrada(s) no dicionário VERO' + suffix + '. Nomes próprios, termos técnicos, estrangeirismos e grafias antigas também podem aparecer aqui.');
       }
     } catch (error) {
-      renderSpellcheckPanel('Não foi possível carregar ou processar o dicionário: ' + (error.message || error));
+      if (selectedPage() && selectedPage().id === pageId) renderSpellcheckPanel('Não foi possível carregar ou processar o dicionário: ' + (error.message || error));
     } finally {
       button.disabled = false;
     }
