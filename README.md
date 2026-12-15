@@ -1,4 +1,4 @@
-# Digitalizador de Livros — PWA de teste 0.1.0
+# Digitalizador de Livros — PWA de teste 0.2.0 (candidata)
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador, edição por página, organização por capítulo, exportação EPUB, impressão em PDF e backup local.
 
@@ -8,7 +8,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - Não exige assinatura do Emergent nem hospedagem de backend.
 - Os projetos e imagens ficam no IndexedDB do navegador deste aparelho.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
-- O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
+- O OCR usa Tesseract.js no próprio navegador. Na candidata 0.2.0, a imagem é preparada temporariamente com ampliação moderada, escala de cinza, contraste leve e margem branca; a imagem original permanece intacta. A importação de PDF também usa renderização de maior resolução, limitada a 2400 px no maior lado. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - PDF.js e JSZip também são carregados de CDNs públicas. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
 - A transcrição não é aprovada automaticamente. Compare cada página com a fotografia original; alertas são apenas sinais de revisão.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
@@ -32,6 +32,14 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Alterações candidatas 0.2.0
+
+- Preparação temporária das imagens para OCR: ampliação até 2,1× (limite de 2400 px), escala de cinza, contraste moderado e margem branca.
+- Sinalização de 300 DPI ao Tesseract e manutenção do modo de segmentação de coluna única variável (`PSM 4`), adequado como hipótese inicial para páginas de prosa em coluna.
+- Importação de PDF com renderização maior, limitada a 2400 px no maior lado.
+- As imagens originais armazenadas não são modificadas. O novo OCR só é executado em páginas sem texto, para evitar sobrescrever transcrições existentes.
+- Esta é uma candidata de teste, não uma melhoria de precisão já comprovada. A comparação deve ser feita com as mesmas páginas e revisão humana.
 
 ## Primeiro teste recomendado
 
