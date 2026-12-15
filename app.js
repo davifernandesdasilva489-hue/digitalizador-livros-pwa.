@@ -181,7 +181,10 @@
       let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
       for (let n=from;n<=to;n++) {
         $('ocrProgressWrap').classList.remove('hidden'); $('ocrProgress').style.width = `${((n-from)/(to-from+1))*100}%`; $('ocrProgressText').textContent = `Preparando página ${n} de ${to} do PDF…`;
-        const page = await pdf.getPage(n); const viewport = page.getViewport({scale:1.45});
+        const page = await pdf.getPage(n);
+        const baseViewport = page.getViewport({scale:1});
+        const renderScale = Math.min(2.0, 2400 / Math.max(baseViewport.width, baseViewport.height));
+        const viewport = page.getViewport({scale:renderScale});
         const canvas = document.createElement('canvas'); const context = canvas.getContext('2d',{willReadFrequently:true});
         canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
         await page.render({canvasContext:context,viewport}).promise;
@@ -206,8 +209,45 @@
         else if (message.status === 'loading language traineddata') { $('ocrProgressText').textContent = 'Baixando o idioma português para o OCR…'; }
       }
     });
-    try { await state.worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'}); } catch (_) { /* Padrão do mecanismo caso a opção varie entre versões. */ }
+    try {
+      await state.worker.setParameters({
+        tessedit_pageseg_mode: '4',
+        preserve_interword_spaces: '1',
+        user_defined_dpi: '300'
+      });
+    } catch (_) { /* Mantém os padrões se algum parâmetro não estiver disponível. */ }
     return state.worker;
+  }
+
+  // Prepara uma cópia temporária para OCR. A imagem original nunca é alterada:
+  // ampliação moderada, escala de cinza, contraste leve e margem branca.
+  async function prepareImageForOcr(blob) {
+    const bitmap = await createImageBitmap(blob);
+    const maxDimension = Math.max(bitmap.width, bitmap.height);
+    const scale = Math.min(2.1, 2400 / maxDimension);
+    const border = 24;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width + border * 2;
+    canvas.height = height + border * 2;
+    const context = canvas.getContext('2d', {willReadFrequently:true});
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, border, border, width, height);
+    bitmap.close?.();
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const data = image.data;
+    const contrast = 1.12;
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const adjusted = Math.max(0, Math.min(255, (gray - 128) * contrast + 128));
+      data[i] = data[i + 1] = data[i + 2] = adjusted;
+    }
+    context.putImageData(image, 0, 0);
+    return canvas;
   }
   async function runOcr() {
     const pending = pageOrder(state.activeProject).filter(p=>p.imageBlob && !p.text.trim());
@@ -218,9 +258,18 @@
       worker = await getOcrWorker();
       for (let i=0;i<pending.length;i++) {
         const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
-        const result = await worker.recognize(page.imageBlob);
-        page.text = (result.data.text || '').trim(); page.status = page.text ? 'revisar' : 'vazio'; page.reviewed = false;
-        page.ocrConfidence = result.data.confidence ?? null;
+        let ocrCanvas;
+        try {
+          ocrCanvas = await prepareImageForOcr(page.imageBlob);
+          const result = await worker.recognize(ocrCanvas);
+          page.text = (result.data.text || '').trim();
+          page.status = page.text ? 'revisar' : 'vazio';
+          page.reviewed = false;
+          page.ocrConfidence = result.data.confidence ?? null;
+          page.ocrProfile = 'pt-book-upscale-gray-contrast-v2';
+        } finally {
+          if (ocrCanvas) { ocrCanvas.width = 1; ocrCanvas.height = 1; }
+        }
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
