@@ -36,6 +36,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 ## Alterações candidatas 0.2.0
 
 - Preparação temporária das imagens para OCR: ampliação até 2,1× (limite de 2400 px), escala de cinza, contraste moderado e margem branca.
+- Solicitação de armazenamento persistente ao navegador para reduzir o risco de remoção automática dos dados locais. Isso não substitui backups regulares nem impede o usuário de apagar os dados.
 - Sinalização de 300 DPI ao Tesseract e manutenção do modo de segmentação de coluna única variável (`PSM 4`), adequado como hipótese inicial para páginas de prosa em coluna.
 - Importação de PDF com renderização maior, limitada a 2400 px no maior lado.
 - As imagens originais armazenadas não são modificadas. O novo OCR só é executado em páginas sem texto, para evitar sobrescrever transcrições existentes.
