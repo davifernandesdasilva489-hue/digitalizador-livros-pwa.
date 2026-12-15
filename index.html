@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="Digitalizador de Livros: organize páginas, revise transcrições e exporte EPUB ou PDF no seu dispositivo.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Digitalizador de Livros</title>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Página inicial do Digitalizador de Livros">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <span><strong>Digitalizador</strong><small>de Livros</small></span>
+      </a>
+      <div class="top-actions">
+        <span class="local-pill"><i></i> Dados neste dispositivo</span>
+        <button id="installButton" class="button button-outline button-small hidden" type="button">Instalar</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="homeView" class="view active">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">OFICINA DIGITAL DE LEITURA</p>
+            <h1>Seus livros,<br><span>em formato digital.</span></h1>
+            <p class="hero-text">Fotografe páginas ou importe um PDF. Reconheça o texto em português, revise cada página e monte seu EPUB ou PDF.</p>
+            <button id="newProjectButton" class="button button-primary" type="button"><span aria-hidden="true">＋</span> Criar projeto de livro</button>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+            <div class="book-illustration"><div class="book-page left-page"></div><div class="book-page right-page"></div><div class="book-spine"></div><span class="scan-line"></span></div>
+            <div class="art-chip chip-top">OCR · pt-BR</div><div class="art-chip chip-bottom">EPUB + PDF</div>
+          </div>
+        </div>
+
+        <section class="section-block">
+          <div class="section-heading">
+            <div><p class="eyebrow">SEU ESPAÇO DE TRABALHO</p><h2>Meus projetos</h2></div>
+            <span id="projectCount" class="count-label">0 livros</span>
+          </div>
+          <div id="projectList" class="project-grid"></div>
+          <div id="emptyState" class="empty-state">
+            <div class="empty-icon" aria-hidden="true">▤</div>
+            <h3>Nenhum livro por aqui ainda</h3>
+            <p>Crie seu primeiro projeto para começar a organizar as páginas.</p>
+            <button id="emptyCreateButton" class="button button-secondary" type="button">Criar primeiro projeto</button>
+          </div>
+        </section>
+
+        <section class="notice-card">
+          <span class="notice-icon" aria-hidden="true">⌂</span>
+          <div><strong>Privacidade em primeiro lugar</strong><p>As páginas e transcrições ficam armazenadas no navegador deste aparelho. Esta versão não cria conta nem envia seus livros para um servidor.</p></div>
+        </section>
+      </section>
+
+      <section id="workspaceView" class="view">
+        <div class="workspace-head">
+          <button id="backHomeButton" class="back-button" type="button">← <span>Meus projetos</span></button>
+          <div class="workspace-title-row">
+            <div><p class="eyebrow">PROJETO DE DIGITALIZAÇÃO</p><h1 id="workspaceTitle">Meu livro</h1><p id="workspaceMeta" class="muted"></p></div>
+            <button id="projectMenuButton" class="icon-button" type="button" aria-label="Opções do projeto">•••</button>
+          </div>
+          <div class="progress-wrap"><div class="progress-track"><span id="reviewProgress"></span></div><small id="reviewProgressText">0 de 0 páginas revisadas</small></div>
+        </div>
+
+        <div class="workspace-layout">
+          <aside class="sidebar-card">
+            <div class="sidebar-heading"><h2>Páginas</h2><span id="pageCount" class="count-label">0</span></div>
+            <div id="pageList" class="page-list"><div class="sidebar-empty">Adicione fotos ou um PDF para começar.</div></div>
+            <div class="sidebar-actions">
+              <label class="button button-secondary button-wide" for="photoInput">＋ Adicionar fotos</label>
+              <input id="photoInput" class="visually-hidden" type="file" accept="image/*" multiple>
+              <label class="button button-outline button-wide" for="pdfInput">＋ Importar PDF</label>
+              <input id="pdfInput" class="visually-hidden" type="file" accept="application/pdf,.pdf">
+            </div>
+          </aside>
+
+          <section class="editor-column">
+            <div id="noPageState" class="editor-empty">
+              <div class="empty-icon large" aria-hidden="true">▧</div>
+              <h2>Adicione as páginas do livro</h2>
+              <p>Você pode selecionar várias fotografias ou importar um PDF com páginas digitalizadas.</p>
+            </div>
+            <div id="pageEditor" class="editor-card hidden">
+              <div class="editor-topline"><div><p class="eyebrow">REVISÃO DA PÁGINA</p><h2 id="pageHeading">Página 1</h2></div><span id="pageStatus" class="status-badge status-pending">Pendente</span></div>
+              <div class="page-fields">
+                <label>Fólio impresso<input id="printedPageInput" type="text" inputmode="numeric" placeholder="Ex.: 97"></label>
+                <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
+              </div>
+              <div class="image-preview-wrap"><img id="pagePreview" alt="Imagem da página selecionada"><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
+              <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
+              <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
+              <div id="pageWarnings" class="warning-list hidden"></div>
+              <div class="editor-actions">
+                <button id="savePageButton" class="button button-primary" type="button">Salvar revisão</button>
+                <button id="markReviewedButton" class="button button-secondary" type="button">Marcar como conferida</button>
+                <button id="deletePageButton" class="button button-danger button-ghost" type="button">Excluir página</button>
+              </div>
+              <p class="micro-note">Marcar como conferida é uma confirmação manual. A ausência de alertas não garante que a transcrição esteja correta.</p>
+            </div>
+          </section>
+        </div>
+
+        <section class="tools-panel">
+          <div class="tools-heading"><div><p class="eyebrow">PROCESSAMENTO E ENTREGA</p><h2>Ferramentas do projeto</h2></div></div>
+          <div class="tool-grid">
+            <article class="tool-card">
+              <div class="tool-icon purple">⌕</div><h3>Reconhecimento de texto</h3><p>OCR em português, processado no navegador. O primeiro uso baixa os componentes necessários.</p>
+              <button id="runOcrButton" class="button button-secondary button-wide" type="button">Reconhecer páginas pendentes</button>
+              <div class="task-progress hidden" id="ocrProgressWrap"><div class="progress-track"><span id="ocrProgress"></span></div><small id="ocrProgressText">Preparando OCR…</small></div>
+            </article>
+            <article class="tool-card">
+              <div class="tool-icon blue">⇅</div><h3>Ordenar páginas</h3><p>Organiza pelo número impresso quando todas as páginas têm numeração válida e única.</p>
+              <button id="sortPagesButton" class="button button-outline button-wide" type="button">Ordenar por fólio</button>
+            </article>
+            <article class="tool-card">
+              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Gera um EPUB refluível ou abre a versão pronta para salvar como PDF.</p>
+              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">Baixar EPUB</button><button id="exportPdfButton" class="button button-outline" type="button">Salvar PDF</button></div>
+            </article>
+          </div>
+          <div class="workspace-footer-actions"><button id="backupButton" class="text-button" type="button">Baixar backup do projeto</button><label for="restoreInput" class="text-button">Restaurar backup</label><input id="restoreInput" type="file" accept="application/json,.json" class="visually-hidden"><button id="deleteProjectButton" class="text-button danger-text" type="button">Excluir projeto inteiro</button></div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="app-footer"><span>Digitalizador de Livros · versão de teste 0.1.0</span><span>Processamento local · sem conta</span></footer>
+  </div>
+
+  <dialog id="newProjectDialog" class="modal">
+    <form id="newProjectForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">NOVO PROJETO</p><h2>Vamos começar um livro?</h2></div><button class="icon-button" value="cancel" aria-label="Fechar">×</button></div>
+      <label>Título do livro<input id="newTitleInput" required maxlength="140" placeholder="Ex.: Árvore de Ossos"></label>
+      <label>Autor(a) <span class="optional-label">(opcional)</span><input id="newAuthorInput" maxlength="100" placeholder="Nome do autor"></label>
+      <div class="modal-actions"><button class="button button-outline" value="cancel" type="button" id="cancelNewProject">Cancelar</button><button class="button button-primary" type="submit">Criar projeto</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="pdfRangeDialog" class="modal">
+    <form id="pdfRangeForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">IMPORTAR PDF</p><h2>Quais páginas importar?</h2></div><button class="icon-button" value="cancel" aria-label="Fechar">×</button></div>
+      <p id="pdfRangeInfo" class="muted">O arquivo será lido página por página.</p>
+      <div class="page-fields"><label>Página inicial<input id="pdfStartInput" type="number" min="1" value="1" required></label><label>Página final<input id="pdfEndInput" type="number" min="1" value="1" required></label></div>
+      <p class="micro-note">Em celulares, é melhor importar lotes menores para evitar falta de memória. As páginas serão adicionadas na ordem física do PDF.</p>
+      <div class="modal-actions"><button id="cancelPdfImport" class="button button-outline" type="button">Cancelar</button><button class="button button-primary" type="submit">Importar páginas</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="messageDialog" class="modal modal-message">
+    <div class="modal-heading"><h2 id="messageTitle">Aviso</h2><button id="closeMessageButton" class="icon-button" type="button" aria-label="Fechar">×</button></div>
+    <p id="messageBody"></p><div class="modal-actions"><button id="confirmMessageButton" class="button button-primary" type="button">Entendi</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
