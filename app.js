@@ -389,7 +389,12 @@
 
   async function init(){
     bindEvents();
-    try{state.db=await openDb();state.projects=await allProjects();renderHome();}
+    try {
+      if (navigator.storage?.persist) {
+        try { await navigator.storage.persist(); } catch (_) { /* A decisão é do navegador; o backup continua obrigatório. */ }
+      }
+      state.db=await openDb();state.projects=await allProjects();renderHome();
+    }
     catch(error){showMessage('Armazenamento indisponível','Este navegador não liberou o armazenamento local. Abra o aplicativo no Chrome atualizado e tente novamente.');}
     if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
   }
