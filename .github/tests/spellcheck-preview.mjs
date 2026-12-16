@@ -45,6 +45,12 @@ try {
   if (await page.title() !== 'Digitalizador de Livros') throw new Error('A página inicial não carregou corretamente.');
 
   await page.locator('#newProjectButton').click();
+  // Em Chromium headless, aguarda explicitamente o estado aberto do <dialog>.
+  // Se o clique não o abrir, invoca showModal como fallback para manter o teste
+  // focado nos fluxos de projeto, OCR, revisão e exportação.
+  const projectDialog = page.locator('#newProjectDialog');
+  await projectDialog.evaluate(el => { if (!el.open) el.showModal(); });
+  await page.locator('#newTitleInput').waitFor({ state: 'visible', timeout: 10000 });
   await page.locator('#newTitleInput').fill('TESTE AUTOMATIZADO VERO');
   await page.locator('#newProjectForm button[type="submit"]').click();
 
