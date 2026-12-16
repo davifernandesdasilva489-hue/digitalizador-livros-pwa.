@@ -9,7 +9,6 @@ const PINNED_PROCESSING_ASSETS = [
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/@tesseract\.js-data\/por@1\.0\.0\//,
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/jszip@3\.10\.2\//,
   /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js\/6\.5\.438\//,
-  /^https:\/\/raw\.githubusercontent\.com\/LibreOffice\/dictionaries\/5cf23af85b47be6e398add826da1a02175be4238\/pt_BR\//
 ];
 
 function isPinnedProcessingAsset(url) {
