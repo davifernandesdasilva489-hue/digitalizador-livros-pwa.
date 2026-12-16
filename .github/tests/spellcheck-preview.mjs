@@ -110,12 +110,12 @@ try {
   }
   console.log('PASS: substituição de palavra isolada preservou o restante do texto.');
 
-  await textInput.fill('ENTOMOLOGLA aparece como entomologla.');
+  await textInput.fill('Entomologla aparece como entomologla.');
   await checkButton.click();
   await page.locator('button[data-spell-action="replace"][data-spell-suggestion="entomologia"]').first().waitFor({ state: 'visible' });
   await page.locator('button[data-spell-action="replace"][data-spell-suggestion="entomologia"]').first().click();
   const cased = await textInput.inputValue();
-  if (cased !== 'ENTOMOLOGIA aparece como entomologia.') {
+  if (cased !== 'Entomologia aparece como entomologia.') {
     throw new Error('Substituição com preservação de caixa incorreta: ' + cased);
   }
   console.log('PASS: substituição múltipla preservou maiúsculas/minúsculas.');
