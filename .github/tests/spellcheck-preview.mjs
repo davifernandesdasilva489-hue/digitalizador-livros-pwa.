@@ -297,15 +297,14 @@ try {
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
     }
-    return { mime, chapter, epubBase64: btoa(binary) };
+    const images=Object.keys(zip.files).filter(name=>name.startsWith('OEBPS/images/'));
+    return { mime, chapter, images, epubBase64: btoa(binary) };
   });
   if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
   }
-  const epubZip=await JSZip.loadAsync(Buffer.from(epubOutput.epubBase64,'base64'));
-  const epubImagePaths=Object.keys(epubZip.files).filter(name=>name.startsWith('OEBPS/images/'));
-  if(epubImagePaths.length<1||!epubOutput.chapter.includes('class="edition-graphic"')||epubOutput.chapter.includes('pagina-original-')) {
-    throw new Error('O EPUB não incorporou recortes gráficos isolados ou ainda está anexando páginas inteiras: '+JSON.stringify({images:epubImagePaths.length,hasGraphic:epubOutput.chapter.includes('class="edition-graphic"')}));
+  if(epubOutput.images.length<1||!epubOutput.chapter.includes('class="edition-graphic"')||epubOutput.chapter.includes('pagina-original-')) {
+    throw new Error('O EPUB não incorporou recortes gráficos isolados ou ainda está anexando páginas inteiras: '+JSON.stringify({images:epubOutput.images.length,hasGraphic:epubOutput.chapter.includes('class="edition-graphic"')}));
   }
   if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
     throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
