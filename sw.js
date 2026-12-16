@@ -1,4 +1,4 @@
-const CACHE_NAME = 'digitalizador-shell-v0.4.6';
+const CACHE_NAME = 'digitalizador-shell-v0.4.7';
 const APP_SHELL = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './vendor/typo/typo.js'
