@@ -5,10 +5,12 @@ on:
     branches:
       - feature/vero-ptbr-spellcheck
       - feature/contextual-ocr-assist
+      - feature/page-layout-analysis
   pull_request:
     branches:
       - main
       - feature/vero-ptbr-spellcheck
+      - feature/contextual-ocr-assist
   workflow_dispatch:
 
 permissions:
