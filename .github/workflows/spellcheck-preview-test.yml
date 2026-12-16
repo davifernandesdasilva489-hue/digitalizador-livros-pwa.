@@ -41,6 +41,7 @@ jobs:
         run: |
           node --check app.js
           node --check .github/tests/spellcheck-preview.mjs
+          node --check .github/tests/browser-smoke.mjs
 
       - name: Instalar Playwright
         run: npm install --no-save playwright@1.66.0
@@ -64,3 +65,30 @@ jobs:
 
       - name: Validar EPUB gerado com EPUBCheck
         run: java -jar "$EPUBCHECK_JAR" /tmp/digitalizador-livros-generated.epub
+
+  browser-smoke:
+    name: Compatibilidade - ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - name: Baixar o código da branch
+        uses: actions/checkout@v7
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Instalar Playwright
+        run: npm install --no-save playwright@1.66.0
+
+      - name: Instalar navegador
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Testar inicialização, importação e persistência
+        run: PLAYWRIGHT_BROWSER=${{ matrix.browser }} node .github/tests/browser-smoke.mjs
