@@ -101,7 +101,7 @@
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
               <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option><option value="visuals">Elementos gráficos</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">As caixas mostram a geometria do OCR e as regiões visuais candidatas. A classificação é uma sugestão; revise antes de exportar.</p></div>
-              <div id="visualRegionPanel" class="visual-region-panel hidden"><div class="visual-region-topline"><div><strong>Elementos visuais da edição</strong><p id="visualRegionSummary" class="visual-region-summary"></p></div><button id="detectVisualRegionsButton" class="button button-outline button-small" type="button">Detectar nesta página</button></div><div id="visualRegionList" class="visual-region-list"></div><p class="micro-note">“Incorporar como imagem” recorta somente a região selecionada. Cabeçalhos ficam aguardando revisão para não transformar logotipos em texto comum.</p></div>
+              <div id="visualRegionPanel" class="visual-region-panel hidden"><div class="visual-region-topline"><div><strong>Elementos visuais da edição</strong><p id="visualRegionSummary" class="visual-region-summary"></p></div><button id="detectVisualRegionsButton" class="button button-outline button-small" type="button">Detectar nesta página</button></div><div id="visualRegionList" class="visual-region-list"></div><p class="micro-note">Cada sugestão precisa ser ampliada e classificada. Você pode mover ou redimensionar o recorte, adicionar uma região que faltou ou dividir uma região que reuniu elementos diferentes. A exportação fica bloqueada enquanto houver decisões pendentes.</p></div>
               <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Fotografia original como referência</strong><p id="visualPreservationStatus"></p></div></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
@@ -173,6 +173,35 @@
       <p class="micro-note">Em celulares, é melhor importar lotes menores para evitar falta de memória. As páginas serão adicionadas na ordem física do PDF.</p>
       <div class="modal-actions"><button id="cancelPdfImport" class="button button-outline" type="button">Cancelar</button><button class="button button-primary" type="submit">Importar páginas</button></div>
     </form>
+  </dialog>
+
+  <dialog id="visualRegionEditorDialog" class="modal visual-region-editor-modal">
+    <div class="visual-region-editor-head">
+      <div><p class="eyebrow">REVISÃO DE ELEMENTO GRÁFICO</p><h2 id="visualRegionEditorTitle">Ajustar recorte</h2><p id="visualRegionEditorHelp" class="muted"></p></div>
+    </div>
+    <div class="visual-region-editor-grid">
+      <div class="visual-region-canvas-wrap"><canvas id="visualRegionEditorCanvas" aria-label="Fotografia original com limite do recorte ajustável"></canvas><p class="micro-note">Arraste dentro do retângulo para mover. Arraste as alças das bordas ou dos cantos para ajustar o tamanho. No celular, use o dedo.</p></div>
+      <aside class="visual-region-editor-side">
+        <strong>Prévia do recorte</strong>
+        <canvas id="visualRegionCropCanvas" width="420" height="280" class="visual-region-crop-canvas"></canvas>
+        <p id="visualRegionCropStatus" class="micro-note"></p>
+        <div class="visual-region-coordinates">
+          <label>Esquerda (X0)<input id="visualRegionX0" type="number" min="0" step="1"></label>
+          <label>Topo (Y0)<input id="visualRegionY0" type="number" min="0" step="1"></label>
+          <label>Direita (X1)<input id="visualRegionX1" type="number" min="0" step="1"></label>
+          <label>Base (Y1)<input id="visualRegionY1" type="number" min="0" step="1"></label>
+        </div>
+        <div id="visualRegionSplitActions" class="visual-region-split-actions hidden">
+          <strong>Separar elementos unidos</strong>
+          <button id="splitVisualVerticalButton" class="button button-outline button-small" type="button">Dividir esquerda / direita</button>
+          <button id="splitVisualHorizontalButton" class="button button-outline button-small" type="button">Dividir cima / baixo</button>
+        </div>
+      </aside>
+    </div>
+    <div class="modal-actions visual-region-editor-actions">
+      <button id="cancelVisualRegionEditorButton" class="button button-outline" type="button">Cancelar</button>
+      <button id="saveVisualRegionButton" class="button button-primary" type="button" disabled>Salvar recorte para revisão</button>
+    </div>
   </dialog>
 
   <dialog id="messageDialog" class="modal modal-message">
