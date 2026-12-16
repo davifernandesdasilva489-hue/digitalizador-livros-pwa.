@@ -41,8 +41,13 @@ try {
 
   const pageErrors = [];
   const consoleMessages = [];
+  const browserDialogs = [];
   page.on('pageerror', error => pageErrors.push(error.stack || error.message));
   page.on('console', message => { if (message.type() === 'error') consoleMessages.push(message.text()); });
+  page.on('dialog', async dialog => {
+    browserDialogs.push({ type: dialog.type(), message: dialog.message() });
+    await dialog.accept();
+  });
 
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
   if (await page.title() !== 'Digitalizador de Livros') throw new Error('A página inicial não carregou corretamente.');
@@ -226,7 +231,20 @@ try {
     };
   });
   await page.locator('#exportEpubButton').click();
-  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('EPUB gerado.'));
+  try {
+    await page.waitForFunction(() => {
+      const success = document.querySelector('#toast')?.textContent.includes('EPUB gerado.');
+      const failure = document.querySelector('#messageDialog')?.open;
+      return success || failure;
+    }, null, { timeout: 30000 });
+  } catch (error) {
+    throw new Error(`A exportação EPUB não terminou. Diálogos: ${JSON.stringify(browserDialogs)}; erros JS: ${JSON.stringify(pageErrors)}; console: ${JSON.stringify(consoleMessages)}; original: ${error.message}`);
+  }
+  const epubFailure = await page.evaluate(() => {
+    const dialog = document.querySelector('#messageDialog');
+    return dialog?.open ? { title: document.querySelector('#messageTitle')?.textContent, body: document.querySelector('#messageBody')?.textContent } : null;
+  });
+  if (epubFailure) throw new Error(`Falha na exportação EPUB: ${epubFailure.title} — ${epubFailure.body}`);
   const epubOutput = await page.evaluate(async () => {
     const blob = window.__generatedDownloadBlobs?.[0];
     if (!blob || typeof JSZip === 'undefined') throw new Error('O EPUB não gerou um Blob acessível para validação.');
@@ -245,10 +263,14 @@ try {
   console.log('PASS: EPUB gerado no navegador contém capítulos e texto contínuo, sem marcadores de captura.');
 
   await page.waitForFunction(() => !document.querySelector('#exportPdfButton')?.disabled);
-  const pdfPopupPromise = page.waitForEvent('popup');
+  const pdfPopupPromise = page.waitForEvent('popup', { timeout: 30000 }).catch(() => null);
   await page.locator('#exportPdfButton').click();
   const pdfPopup = await pdfPopupPromise;
-  await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'));
+  if (!pdfPopup) {
+    const pdfFailure = await page.evaluate(() => ({ title: document.querySelector('#messageTitle')?.textContent, body: document.querySelector('#messageBody')?.textContent, open: document.querySelector('#messageDialog')?.open }));
+    throw new Error(`A janela para preparar o PDF não abriu. Mensagem: ${JSON.stringify(pdfFailure)}; diálogos: ${JSON.stringify(browserDialogs)}`);
+  }
+  await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
   const pdfHtml = await pdfPopup.content();
   if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
   if (/Captura[ ]+[0-9]|class=[\"']folio[\"']|source-page|page-break-after[ ]*:[ ]*always|break-after[ ]*:[ ]*page/i.test(pdfHtml)) {
