@@ -211,7 +211,7 @@ try {
   if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
   await page.locator('#autoCheckPanel').waitFor({state:'visible'});
   console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
-  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob:p.pages[0].imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob:p.pages[0].imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
@@ -323,11 +323,14 @@ try {
     const project = projects.find(item => item.title === 'TESTE AUTOMATIZADO VERO (cópia)');
     return {
       pageCount: project?.pages.length || 0,
-      hasImageBlob: project?.pages.some(item => item.imageBlob instanceof Blob && item.imageBlob.size > 0),
+      hasImage: project?.pages.some(item =>
+        (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength > 0) ||
+        (item.imageBlob instanceof Blob && item.imageBlob.size > 0)
+      ),
       hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
     };
   });
-  if (restoredProject.pageCount !== 3 || !restoredProject.hasImageBlob || !restoredProject.hasRecognizedText) {
+  if (restoredProject.pageCount !== 3 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
     throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
@@ -392,17 +395,20 @@ try {
     const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
     db.close();
     const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
-    const imported=project?.pages.find(item=>item.sourcePdfPage===1 && item.imageBlob instanceof Blob);
+    const imported=project?.pages.find(item=>item.sourcePdfPage===1 && (
+      (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength>0) ||
+      (item.imageBlob instanceof Blob && item.imageBlob.size>0)
+    ));
+    const imageBytes=imported?.imageBuffer instanceof ArrayBuffer ? imported.imageBuffer.byteLength : imported?.imageBlob?.size||0;
     return {
       filename:imported?.filename,
       sourcePdfPage:imported?.sourcePdfPage,
-      blobType:imported?.imageBlob?.type,
-      blobSize:imported?.imageBlob?.size||0,
+      imageBytes,
       pageCount:project?.pages.length||0,
-      pages:(project?.pages||[]).map(item=>({filename:item.filename,sourcePdfPage:item.sourcePdfPage,blobType:item.imageBlob?.type,blobSize:item.imageBlob?.size||0}))
+      pages:(project?.pages||[]).map(item=>({filename:item.filename,sourcePdfPage:item.sourcePdfPage,imageBytes:item.imageBuffer?.byteLength||item.imageBlob?.size||0}))
     };
   });
-  if(importedPdfPage.pageCount!==4||importedPdfPage.sourcePdfPage!==1||importedPdfPage.blobSize<100) {
+  if(importedPdfPage.pageCount!==4||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
     throw new Error('A importação PDF não persistiu a imagem rasterizada. Estado do IndexedDB após o toast de sucesso: '+JSON.stringify(importedPdfPage));
   }
   console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
