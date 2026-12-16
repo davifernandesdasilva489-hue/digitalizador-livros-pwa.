@@ -66,6 +66,9 @@ jobs:
       - name: Validar EPUB gerado com EPUBCheck
         run: java -jar "$EPUBCHECK_JAR" /tmp/digitalizador-livros-generated.epub
 
+      - name: Validar EPUB híbrido com EPUBCheck
+        run: java -jar "$EPUBCHECK_JAR" /tmp/digitalizador-livros-hybrid.epub
+
   browser-smoke:
     name: Compatibilidade - ${{ matrix.browser }}
     runs-on: ubuntu-24.04
