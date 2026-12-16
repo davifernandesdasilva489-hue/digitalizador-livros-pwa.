@@ -61,17 +61,20 @@ try {
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/k2cAAAAASUVORK5CYII=',
     'base64'
   );
+  await page.evaluate(() => {
+    const input = document.querySelector('#photoInput');
+    window.__photoChangeSnapshot = null;
+    input.addEventListener('change', () => {
+      window.__photoChangeSnapshot = Array.from(input.files || []).map(file => ({
+        name: file.name, type: file.type, size: file.size
+      }));
+    }, { once: true });
+  });
   await page.locator('#photoInput').setInputFiles({
     name: 'pagina-1.png',
     mimeType: 'image/png',
     buffer: png
   });
-  const selectedFiles = await page.locator('#photoInput').evaluate(input =>
-    Array.from(input.files || []).map(file => ({ name: file.name, type: file.type, size: file.size }))
-  );
-  if (selectedFiles.length !== 1 || selectedFiles[0].type !== 'image/png' || selectedFiles[0].size === 0) {
-    throw new Error('O navegador não entregou a imagem-fixture ao input: ' + JSON.stringify(selectedFiles));
-  }
   try {
     await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
   } catch (error) {
@@ -81,7 +84,9 @@ try {
       editorVisible: !document.querySelector('#pageEditor')?.classList.contains('hidden'),
       dialogOpen: document.querySelector('#messageDialog')?.open,
       dialogTitle: document.querySelector('#messageTitle')?.textContent,
-      dialogBody: document.querySelector('#messageBody')?.textContent
+      dialogBody: document.querySelector('#messageBody')?.textContent,
+      fileChangeSnapshot: window.__photoChangeSnapshot,
+      pageErrors
     }));
     throw new Error('Importação de imagem não criou uma página: ' + JSON.stringify(diagnostic) + '; ' + error.message);
   }
