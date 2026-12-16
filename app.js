@@ -2,10 +2,13 @@
   'use strict';
 
   const DB_NAME = 'digitalizador-livros-local';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE = 'projects';
+  const RESOURCE_STORE = 'resources';
+  const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
+  const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, libPromises: new Map(), thumbUrls: new Map() };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -27,6 +30,41 @@
   async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', 'Tesseract'); }
   async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip'); }
 
+  async function loadVeroAsset(filename) {
+    const id = 'vero-' + VERO_COMMIT + '-' + filename;
+    const cached = await resourceRequest('readonly', store => store.get(id));
+    if (cached && cached.content) return cached.content;
+    const urls = [VERO_BASE + '/' + filename, 'https://raw.githubusercontent.com/LibreOffice/dictionaries/' + VERO_COMMIT + '/pt_BR/' + filename];
+    let lastError = null;
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, {mode:'cors', credentials:'omit'});
+        if (!response.ok) throw new Error('Falha ao baixar ' + filename + ' (HTTP ' + response.status + ').');
+        const content = await response.text();
+        await resourceRequest('readwrite', store => store.put({id, content, source:url, savedAt:Date.now()}));
+        return content;
+      } catch (error) { lastError = error; }
+    }
+    throw lastError || new Error('Não foi possível carregar ' + filename + '.');
+  }
+  async function ensurePortugueseDictionary() {
+    if (state.spellDictionary && state.spellDictionary.loaded) return state.spellDictionary;
+    if (state.spellDictionaryPromise) return state.spellDictionaryPromise;
+    state.spellDictionaryPromise = (async () => {
+      if (typeof window.Typo !== 'function') throw new Error('O mecanismo de verificação ortográfica não foi carregado. Atualize o aplicativo e tente novamente.');
+      const files = await Promise.all([loadVeroAsset('pt_BR.aff'), loadVeroAsset('pt_BR.dic')]);
+      return new Promise((resolve, reject) => {
+        new window.Typo('pt_BR', files[0], files[1], {
+          asyncLoad: true,
+          loadedCallback: dictionary => { state.spellDictionary = dictionary; resolve(dictionary); },
+          errorCallback: reject
+        });
+      });
+    })();
+    try { return await state.spellDictionaryPromise; }
+    catch (error) { state.spellDictionaryPromise = null; throw error; }
+  }
+
   function makeId() { return (crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`); }
   function escapeHtml(value = '') { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function words(text = '') { return (text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?/gu) || []).length; }
@@ -34,7 +72,7 @@
   function openDb() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'id'}); };
+      request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'id'}); if (!db.objectStoreNames.contains(RESOURCE_STORE)) db.createObjectStore(RESOURCE_STORE, {keyPath:'id'}); };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -46,6 +84,16 @@
       const req = operation(store);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
+    });
+  }
+  function resourceRequest(mode, operation) {
+    return new Promise((resolve, reject) => {
+      const tx = state.db.transaction(RESOURCE_STORE, mode);
+      const store = tx.objectStore(RESOURCE_STORE);
+      const req = operation(store);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      tx.onerror = () => reject(tx.error);
     });
   }
   async function allProjects() { return (await dbRequest('readonly', store => store.getAll())).sort((a,b) => b.updatedAt - a.updatedAt); }
@@ -125,6 +173,9 @@
     return flags;
   }
   function renderEditor() {
+    state.spellIssues = [];
+    $('spellcheckPanel').classList.add('hidden');
+    $('spellcheckResults').replaceChildren();
     const page = selectedPage();
     $('noPageState').classList.toggle('hidden', !!page);
     $('pageEditor').classList.toggle('hidden', !page);
@@ -144,6 +195,136 @@
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
+
+
+  function renderSpellcheckPanel(message) {
+    const panel = $('spellcheckPanel');
+    panel.classList.remove('hidden');
+    $('spellcheckStatus').textContent = message;
+    const list = $('spellcheckResults');
+    list.replaceChildren();
+    state.spellIssues.forEach(issue => {
+      const item = document.createElement('li');
+      item.className = 'spellcheck-item';
+      const copy = document.createElement('div');
+      copy.className = 'spellcheck-word';
+      const word = document.createElement('strong');
+      word.textContent = issue.word;
+      const count = document.createElement('small');
+      count.textContent = issue.count + (issue.count === 1 ? ' ocorrência' : ' ocorrências');
+      copy.append(word, count);
+      const actions = document.createElement('div');
+      actions.className = 'spellcheck-actions';
+      issue.suggestions.forEach(suggestion => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'spellcheck-suggestion';
+        button.dataset.spellAction = 'replace';
+        button.dataset.spellWord = issue.word;
+        button.dataset.spellSuggestion = suggestion;
+        button.textContent = suggestion;
+        button.title = 'Substituir todas as ocorrências desta palavra nesta página';
+        actions.appendChild(button);
+      });
+      const ignore = document.createElement('button');
+      ignore.type = 'button';
+      ignore.className = 'spellcheck-ignore';
+      ignore.dataset.spellAction = 'ignore';
+      ignore.dataset.spellWord = issue.word;
+      ignore.textContent = 'Ignorar';
+      actions.appendChild(ignore);
+      item.append(copy, actions);
+      list.appendChild(item);
+    });
+  }
+  function applyWordCase(suggestion, original) {
+    if (/^\p{Lu}+$/u.test(original)) return suggestion.toLocaleUpperCase('pt-BR');
+    if (/^\p{Lu}/u.test(original)) {
+      const chars = Array.from(suggestion);
+      if (chars.length) chars[0] = chars[0].toLocaleUpperCase('pt-BR');
+      return chars.join('');
+    }
+    return suggestion.toLocaleLowerCase('pt-BR');
+  }
+  function escapeRegexWord(word) {
+    return word.replace(/([\\^$.*+?()[\]{}|])/g, '\\$1');
+  }
+  function replaceWholeWord(text, word, suggestion) {
+    const escaped = escapeRegexWord(word);
+    const pattern = new RegExp('(^|[^\\p{L}\\p{M}\\p{N}])(' + escaped + ')(?=$|[^\\p{L}\\p{M}\\p{N}])', 'giu');
+    return text.replace(pattern, (full, before, original) => before + applyWordCase(suggestion, original));
+  }
+  async function runSpellingReview() {
+    const page = selectedPage();
+    if (!page) return;
+    const pageId = page.id;
+    updateCurrentPageFromForm();
+    await saveProject();
+    const text = $('pageTextInput').value;
+    if (!text.trim()) return showMessage('Não há texto para revisar', 'Execute o OCR ou digite a transcrição desta página antes de verificar a ortografia.');
+    const button = $('spellcheckButton');
+    button.disabled = true;
+    state.spellIssues = [];
+    renderSpellcheckPanel('Carregando o dicionário VERO pt-BR. Na primeira utilização, é necessário estar conectado à internet; os arquivos ficam guardados neste aparelho para as próximas verificações.');
+    try {
+      const dictionary = await ensurePortugueseDictionary();
+      if (!selectedPage() || selectedPage().id !== pageId) return;
+      $('spellcheckStatus').textContent = 'Dicionário carregado. Analisando as palavras desta página…';
+      const tokens = text.match(/[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*/gu) || [];
+      const unique = new Map();
+      tokens.forEach(token => {
+        const key = token.toLocaleLowerCase('pt-BR');
+        const current = unique.get(key);
+        if (current) current.count++;
+        else unique.set(key, {word:token, count:1});
+      });
+      const issues = [];
+      for (const entry of unique.values()) {
+        const normalized = entry.word.toLocaleLowerCase('pt-BR');
+        if (Array.from(normalized).length < 3 || /^\p{Lu}+$/u.test(entry.word)) continue;
+        if (dictionary.check(entry.word) || dictionary.check(normalized)) continue;
+        issues.push({...entry, suggestions:dictionary.suggest(normalized).slice(0,3)});
+        if (issues.length >= 50) break;
+      }
+      state.spellIssues = issues;
+      if (!issues.length) {
+        renderSpellcheckPanel('Nenhuma palavra suspeita foi encontrada pelo VERO nesta página. Isso não garante que o OCR esteja correto; compare a transcrição com a imagem.');
+      } else {
+        const suffix = issues.length >= 50 ? ' (lista limitada às primeiras 50 palavras)' : '';
+        renderSpellcheckPanel(issues.length + ' palavra(s) não encontrada(s) no dicionário VERO' + suffix + '. Nomes próprios, termos técnicos, estrangeirismos e grafias antigas também podem aparecer aqui.');
+      }
+    } catch (error) {
+      if (selectedPage() && selectedPage().id === pageId) renderSpellcheckPanel('Não foi possível carregar ou processar o dicionário: ' + (error.message || error));
+    } finally {
+      button.disabled = false;
+    }
+  }
+  async function handleSpellcheckAction(event) {
+    const button = event.target.closest('button[data-spell-action]');
+    if (!button) return;
+    const word = button.dataset.spellWord || '';
+    if (button.dataset.spellAction === 'ignore') {
+      state.spellIssues = state.spellIssues.filter(issue => issue.word.toLocaleLowerCase('pt-BR') !== word.toLocaleLowerCase('pt-BR'));
+      renderSpellcheckPanel('Palavra ignorada nesta revisão. As demais sugestões continuam disponíveis.');
+      return;
+    }
+    const suggestion = button.dataset.spellSuggestion || '';
+    const input = $('pageTextInput');
+    const updated = replaceWholeWord(input.value, word, suggestion);
+    if (updated === input.value) return;
+    input.value = updated;
+    $('wordCount').textContent = words(updated) + ' palavras';
+    const page = selectedPage();
+    if (page) {
+      page.text = updated;
+      page.reviewed = false;
+      page.status = 'revisar';
+      await saveProject();
+      renderPageList();
+    }
+    state.spellIssues = state.spellIssues.filter(issue => issue.word.toLocaleLowerCase('pt-BR') !== word.toLocaleLowerCase('pt-BR'));
+    renderSpellcheckPanel('Substituição aplicada: “' + word + '” → “' + suggestion + '”. Confira o resultado na imagem original.');
+  }
   async function openProject(id) {
     state.activeProject = await dbRequest('readonly', store => store.get(id));
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
@@ -327,6 +508,8 @@
     $('markReviewedButton').addEventListener('click',async()=>{if(!selectedPage())return;updateCurrentPageFromForm();const page=selectedPage();page.reviewed=true;page.status='conferida';await saveProject();renderPageList();renderEditor();showToast('Página marcada como conferida manualmente.');});
     $('deletePageButton').addEventListener('click',deleteCurrentPage);
     $('pageTextInput').addEventListener('input',()=>{$('wordCount').textContent=`${words($('pageTextInput').value)} palavras`;});
+    $('spellcheckButton').addEventListener('click',runSpellingReview);
+    $('spellcheckPanel').addEventListener('click',event=>{handleSpellcheckAction(event).catch(error=>showMessage('Não foi possível aplicar a sugestão',error.message||String(error)));});
     $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);
     $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);
     $('backupButton').addEventListener('click',exportBackup);$('restoreInput').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{await restoreBackup(file);}catch(error){showMessage('Falha ao restaurar backup',error.message||String(error));}});

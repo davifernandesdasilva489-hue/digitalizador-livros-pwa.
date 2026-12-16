@@ -1,6 +1,6 @@
-# Digitalizador de Livros — PWA de teste 0.1.0
+# Digitalizador de Livros — PWA de teste 0.2.0
 
-Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador, edição por página, organização por capítulo, exportação EPUB, impressão em PDF e backup local.
+Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
 ## Importante: o que esta versão é
 
@@ -9,6 +9,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - Os projetos e imagens ficam no IndexedDB do navegador deste aparelho.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
 - O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
+- A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
 - PDF.js e JSZip também são carregados de CDNs públicas. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
 - A transcrição não é aprovada automaticamente. Compare cada página com a fotografia original; alertas são apenas sinais de revisão.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
@@ -57,5 +58,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 - Tesseract.js 5 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
 - PDF.js 3.11.174: https://github.com/mozilla/pdf.js — Apache-2.0
 - JSZip 3.10.1: https://github.com/Stuk/jszip — MIT
+- Typo.js: https://github.com/cfinke/Typo.js — BSD 3-Clause (código local em `vendor/typo/`)
+- VERO pt-BR: https://github.com/LibreOffice/dictionaries/tree/master/pt_BR — LGPLv3/MPL, arquivos baixados sob demanda de um commit fixado e armazenados no IndexedDB; consulte `THIRD-PARTY-NOTICES.md`.
 
-As bibliotecas são carregadas por CDN e não são copiadas para este pacote.
+Tesseract.js, PDF.js e JSZip continuam carregados por CDN. O mecanismo Typo.js está incluído localmente. Os arquivos do dicionário VERO são baixados sob demanda e guardados no aparelho. Não copie fotos, PDFs, backups ou transcrições de livros para o repositório público.

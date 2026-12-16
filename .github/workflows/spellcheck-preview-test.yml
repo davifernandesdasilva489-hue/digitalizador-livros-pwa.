@@ -1,0 +1,36 @@
+name: Teste funcional da revisão ortográfica
+
+on:
+  push:
+    branches:
+      - feature/vero-ptbr-spellcheck
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium-e2e:
+    name: Testes reais no Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código da branch
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar Playwright
+        run: npm install --no-save playwright
+
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes da prévia
+        run: node .github/tests/spellcheck-preview.mjs

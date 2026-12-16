@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="stylesheet" href="./styles.css">
   <title>Digitalizador de Livros</title>
+  <script defer src="./vendor/typo/typo.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -101,8 +102,15 @@
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="pageWarnings" class="warning-list hidden"></div>
+              <div id="spellcheckPanel" class="spellcheck-panel hidden" aria-live="polite">
+                <strong class="spellcheck-title">Revisão ortográfica · VERO pt-BR</strong>
+                <p id="spellcheckStatus" class="spellcheck-status"></p>
+                <ul id="spellcheckResults" class="spellcheck-results"></ul>
+                <p class="micro-note">As sugestões não são aplicadas automaticamente. Confira cada palavra na imagem; nomes próprios e termos técnicos podem ser sinalizados.</p>
+              </div>
               <div class="editor-actions">
                 <button id="savePageButton" class="button button-primary" type="button">Salvar revisão</button>
+                <button id="spellcheckButton" class="button button-outline" type="button">Verificar ortografia</button>
                 <button id="markReviewedButton" class="button button-secondary" type="button">Marcar como conferida</button>
                 <button id="deletePageButton" class="button button-danger button-ghost" type="button">Excluir página</button>
               </div>
@@ -133,7 +141,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · versão de teste 0.1.0</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · versão de teste 0.2.0</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">
