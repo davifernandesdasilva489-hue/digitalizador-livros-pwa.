@@ -919,164 +919,103 @@
     return {pages,groups};
   }
   async function exportEpub() {
-    const bookProject = state.activeProject;
-    if (!bookProject?.pages?.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
-    try { await ensureJSZip(); } catch (error) { return showMessage('Biblioteca EPUB indisponível',error.message||String(error)); }
-    const empty=bookProject.pages.filter(p=>!p.text.trim()).length;
-    if (empty && !confirm(`${empty} página(s) ainda não têm texto. O EPUB será gerado sem o conteúdo dessas páginas. Continuar?`)) return;
-    setBusy(true);
-    try {
-      const zip=new JSZip(); zip.file('mimetype','application/epub+zip',{compression:'STORE'});
-      zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-      const {groups}=buildBookHtml(bookProject); const oebps=zip.folder('OEBPS');
-      const esc=escapeHtml; const chapterLinks=[]; const manifest=[]; const spine=[];
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}');
-      manifest.push('<item id="style" href="style.css" media-type="text/css"/>');
-      for(let i=0;i<groups.length;i++){
-        const group=groups[i], filename=`chapter-${i+1}.xhtml`,id=`chapter${i+1}`;
-        // As fotos são fontes da transcrição, não elementos editoriais do livro:
-        // não inserir rótulos "Captura", fólios automáticos nem quebras entre fotos.
-        const content=group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('');
-        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
-        oebps.file(filename,xhtml);manifest.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`);spine.push(`<itemref idref="${id}"/>`);chapterLinks.push(`<li><a href="${filename}">${esc(group.title)}</a></li>`);
-      }
-      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
-      manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
-      const identifier=`urn:uuid:${bookProject.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(bookProject.title)}</dc:title><dc:language>pt-BR</dc:language>${bookProject.author?`<dc:creator>${esc(bookProject.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
-      oebps.file('content.opf',opf);
-      const blob=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
-      downloadBlob(blob,`${slug(bookProject.title)}.epub`); showToast('EPUB gerado. Confira o arquivo em um leitor de EPUB.');
-    } catch(error){showMessage('Falha ao gerar EPUB',error.message||String(error));} finally{setBusy(false);}
-  }
-  async function exportHybridEpub() {
     const project=state.activeProject;
-    if(!project?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de exportar.');
+    if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de exportar.');
     try{await ensureJSZip();}catch(error){return showMessage('Biblioteca EPUB indisponível',error.message||String(error));}
-    const pages=pageOrder(project),scanned=pages.filter(page=>page.imageBlob);
-    if(!scanned.length)return showMessage('Imagens originais ausentes','Este projeto não contém fotografias originais para preservar.');
-    if(!confirm('O EPUB híbrido vai incluir '+scanned.length+' imagem(ns) original(is), preservando ilustrações, logotipos, vinhetas, ornamentos e a composição das páginas. O arquivo ficará maior. Continuar?'))return;
+    const pages=pageOrder(project);
+    const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
+    const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão. Elas não serão recortadas enquanto estiverem como “Deixar para revisar”. Exportar mesmo assim?'))return;
+    if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
     setBusy(true);
     try{
       const zip=new JSZip();zip.file('mimetype','application/epub+zip',{compression:'STORE'});
       zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-      const oebps=zip.folder('OEBPS'),images=oebps.folder('images'),esc=escapeHtml;
-      const manifest=['<item id="style" href="style.css" media-type="text/css"/>'],spine=[],chapterLinks=[];
-      const assetByPage=new Map(),pageHtmlById=new Map();
-      let assetIndex=0;
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i];if(!page.imageBlob)continue;
-        let blob=page.imageBlob;
-        let mime=(blob.type||'').toLowerCase();
-        if(!['image/jpeg','image/png'].includes(mime)){
-          const bitmap=await createImageBitmap(blob);
-          const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
-          canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
-          blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Não foi possível preparar uma imagem original para o EPUB.')),'image/png'));
-          canvas.width=1;canvas.height=1;mime='image/png';
-        }
-        const ext=mime==='image/png'?'png':'jpg';
-        const href='images/pagina-original-'+String(i+1).padStart(3,'0')+'.'+ext;
-        const dataUrl=await blobToDataUrl(blob);
-        images.file(href.split('/').pop(),dataUrl.slice(dataUrl.indexOf(',')+1),{base64:true});
-        const id='originalPage'+(++assetIndex);
-        manifest.push('<item id="'+id+'" href="'+href+'" media-type="'+mime+'"/>');
-        const viewerHref='pagina-original-'+String(i+1).padStart(3,'0')+'.xhtml';
-        const viewerId='originalPageViewer'+assetIndex;
-        const pageNumber=page.printedPage||String(i+1);
-        const viewerXhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="pt-BR" xml:lang="pt-BR"><head><title>Página original '+escapeHtml(pageNumber)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><figure class="visual-page"><img src="'+href+'" alt="Digitalização original da página '+escapeHtml(pageNumber)+', preservada integralmente."/><figcaption>Página original da edição.</figcaption></figure></body></html>';
-        oebps.file(viewerHref,viewerXhtml);
-        manifest.push('<item id="'+viewerId+'" href="'+viewerHref+'" media-type="application/xhtml+xml"/>');
-        // XHTML aberto por link interno precisa constar na spine; linear=no mantém fora da leitura sequencial.
-        spine.push('<itemref idref="'+viewerId+'" linear="no"/>');
-        assetByPage.set(page.id,{href,viewerHref,viewerId,id,index:i+1});
-      }
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}.source-page-link{text-indent:0;text-align:right;font-size:.82em;margin:.8em 0 1.2em;}.visual-page{margin:1em 0;text-align:center;break-inside:avoid;}.visual-page img{display:block;max-width:100%;max-height:92vh;height:auto;margin:0 auto;}.visual-page figcaption{font-size:.8em;text-align:center;margin:.5em 0;}');
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i],asset=assetByPage.get(page.id),paragraphs=pageExportParagraphs(page);
-        const textHtml=paragraphs.map(p=>'<p>'+esc(p)+'</p>').join('');
-        let pageHtml=textHtml;
-        if(asset){
-          const number=page.printedPage||String(i+1);
-          const alt='Digitalização original da página '+number+'. A imagem preserva os elementos gráficos e a diagramação da edição.';
-          if(!paragraphs.length){
-            pageHtml='<figure class="visual-page"><img src="'+asset.href+'" alt="'+esc(alt)+'"/><figcaption>Página original preservada integralmente. Não houve texto legível reconhecido pelo OCR.</figcaption></figure><p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir página original em tamanho integral</a></p>';
-          }else{
-            pageHtml+='<p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir imagem original da página '+esc(number)+'</a></p>';
+      const oebps=zip.folder('OEBPS'),images=oebps.folder('images');
+      const esc=escapeHtml,chapterLinks=[],manifest=['<item id="style" href="style.css" media-type="text/css"/>'],spine=[];
+      let imageIndex=0;
+      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;color:#111;}h1{break-before:page;text-align:center;margin:0 0 1.5em;}h2.edition-heading{font-size:1.3em;text-align:center;line-height:1.25;margin:1.6em 0 1em;break-after:avoid;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;orphans:3;widows:3;}.edition-graphic{margin:1.1em auto;text-align:center;break-inside:avoid;}.edition-graphic img{display:block;max-width:78%;max-height:45vh;width:auto;height:auto;object-fit:contain;margin:0 auto;}');
+      const built=buildBookHtml(project);
+      for(let g=0;g<built.groups.length;g++){
+        const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
+        for(let p=0;p<group.pages.length;p++){
+          const page=group.pages[p],blocks=pageExportBlocks(page);
+          for(let b=0;b<blocks.length;b++){
+            const block=blocks[b];
+            if(block.type==='text'){
+              contentParts.push('<p>'+esc(block.text)+'</p>');
+            }else if(block.type==='heading'){
+              contentParts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+            }else if(block.type==='graphic'){
+              const imageBlob=await cropVisualRegionBlob(page,block.region);
+              const name='elemento-'+String(++imageIndex).padStart(4,'0')+'.png';
+              const href='images/'+name,idImage='editionGraphic'+imageIndex;
+              images.file(name,imageBlob);
+              manifest.push('<item id="'+idImage+'" href="'+href+'" media-type="image/png"/>');
+              const alt=esc(block.region.label||'Elemento gráfico da edição');
+              contentParts.push('<figure class="edition-graphic"><img src="'+href+'" alt="'+alt+'"/></figure>');
+            }
           }
         }
-        if(!pageHtml)pageHtml='<p>Não foi possível reconhecer texto nem localizar uma imagem original nesta página.</p>';
-        pageHtmlById.set(page.id,'<section class="source-page" id="source-'+(i+1)+'">'+pageHtml+'</section>');
-      }
-      const groups=buildBookHtml(project).groups;
-      for(let i=0;i<groups.length;i++){
-        const group=groups[i],filename='chapter-'+(i+1)+'.xhtml',id='chapter'+(i+1);
-        const contentHtml=group.pages.map(page=>pageHtmlById.get(page.id)||'').join('');
-        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>'+esc(group.title)+'</h1>'+contentHtml+'</body></html>';
-        oebps.file(filename,xhtml);manifest.push('<item id="'+id+'" href="'+filename+'" media-type="application/xhtml+xml"/>');spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title)+'</a></li>');
+        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>'+esc(group.title)+'</h1>'+contentParts.join('')+'</body></html>';
+        oebps.file(filename,xhtml);
+        manifest.push('<item id="'+id+'" href="'+filename+'" media-type="application/xhtml+xml"/>');
+        spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title)+'</a></li>');
       }
       oebps.file('nav.xhtml','<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>'+chapterLinks.join('')+'</ol></nav></body></html>');
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
       const identifier='urn:uuid:'+project.id;
       const opf='<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">'+esc(identifier)+'</dc:identifier><dc:title>'+esc(project.title)+'</dc:title><dc:language>pt-BR</dc:language>'+(project.author?'<dc:creator>'+esc(project.author)+'</dc:creator>':'')+'<meta property="dcterms:modified">'+new Date().toISOString().replace(/\.\d{3}Z$/,'Z')+'</meta></metadata><manifest>'+manifest.join('')+'</manifest><spine>'+spine.join('')+'</spine></package>';
       oebps.file('content.opf',opf);
-      const output=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
-      downloadBlob(output,slug(project.title)+'-hibrido.epub');showToast('EPUB híbrido gerado com transcrições e páginas originais preservadas.');
-    }catch(error){showMessage('Falha ao gerar EPUB híbrido',error.message||String(error));}
+      const blob=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
+      downloadBlob(blob,slug(project.title)+'.epub');
+      showToast('EPUB editorial gerado com '+graphicCount+' elemento(s) gráfico(s) aprovado(s).');
+    }catch(error){showMessage('Falha ao gerar EPUB',error.message||String(error));}
     finally{setBusy(false);}
   }
-
-  async function exportFacsimilePdf() {
-    const project=state.activeProject;
-    if(!project?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const pages=pageOrder(project).filter(page=>page.imageBlob);
-    if(!pages.length)return showMessage('Imagens originais ausentes','Este projeto não contém fotografias para reproduzir.');
-    if(!confirm('O PDF fac-símile vai reproduzir '+pages.length+' página(s) como foram fotografadas, preservando desenhos, logotipos, vinhetas, ornamentos e diagramação. Páginas sem imagem serão ignoradas. Continuar?'))return;
-    setBusy(true);
-    try{
-      const items=[];
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i],dataUrl=await blobToDataUrl(page.imageBlob);
-        const number=page.printedPage||String(i+1);
-        items.push('<section class="scan-page" aria-label="Página original '+escapeHtml(number)+'"><img src="'+dataUrl+'" alt="Digitalização original da página '+escapeHtml(number)+'. '+escapeHtml(String(page.text||'').slice(0,400))+'"/></section>');
-      }
-      const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escapeHtml(project.title)+' — fac-símile</title><style>'+
-        '@page{size:A5 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}'+
-        '.scan-page{width:148mm;height:210mm;margin:0;padding:4mm;display:flex;align-items:center;justify-content:center;overflow:hidden;break-after:page;page-break-after:always;background:#fff}'+
-        '.scan-page:last-child{break-after:auto;page-break-after:auto}.scan-page img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;object-position:center}'+
-        '@media screen{body{background:#e8e8e8}.scan-page{margin:10px auto;box-shadow:0 2px 9px rgba(0,0,0,.18)}}'+
-        '</style></head><body>'+items.join('')+'<script>window.addEventListener("load",async()=>{await Promise.all([...document.images].map(img=>img.decode().catch(()=>{})));setTimeout(()=>window.print(),500);});</script></body></html>';
-      const printWindow=window.open('','_blank');
-      if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF fac-símile.');
-      printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
-    }catch(error){showMessage('Falha ao preparar PDF fac-símile',error.message||String(error));}
-    finally{setBusy(false);}
-  }
-
   function downloadBlob(blob,filename){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   function slug(text){return (text||'livro').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'livro';}
-  function exportPdf() {
-    const bookProject = state.activeProject;
-    if(!bookProject?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const {groups}=buildBookHtml(bookProject);
-    const esc=escapeHtml;
-    const chapters=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(bookProject.title)}</title><style>
-      @page{size:A5 portrait;margin:18mm 14mm 18mm}
-      *{box-sizing:border-box}
-      html,body{margin:0;padding:0}
-      body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}
-      .book-cover{min-height:174mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page;page-break-after:always;padding:0 4mm}
-      .book-title{font-size:24pt;line-height:1.25;margin:0 0 12mm;font-weight:700}
-      .book-author{font-size:12pt;margin:0;text-indent:0;text-align:center}
-      .chapter{break-before:auto;page-break-before:auto}
-      .chapter+.chapter{break-before:page;page-break-before:always}
-      .chapter h1{font-size:18pt;line-height:1.25;text-align:center;margin:0 0 10mm;break-after:avoid-page;page-break-after:avoid}
-      p{font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.55;text-align:justify;text-indent:1.2cm;margin:0 0 .7em;orphans:3;widows:3;hyphens:auto}
-      @media screen{body{max-width:180mm;margin:18px auto;padding:18px;background:#fff}.book-cover{min-height:220mm;border-bottom:1px solid #ddd}.chapter{margin:0 auto 18mm}}
-    </style></head><body><header class="book-cover"><h1 class="book-title">${esc(bookProject.title)}</h1>${bookProject.author?`<p class="book-author">${esc(bookProject.author)}</p>`:''}</header>${chapters}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),900));</script></body></html>`;
-    const printWindow=window.open('','_blank');
-    if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
-    printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
+  async function exportPdf() {
+    const project=state.activeProject;
+    if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
+    const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão e não serão inseridas como imagem. Preparar o PDF mesmo assim?'))return;
+    if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
+    setBusy(true);
+    try{
+      const built=buildBookHtml(project),esc=escapeHtml,chapters=[];
+      let graphicCount=0;
+      for(let g=0;g<built.groups.length;g++){
+        const group=built.groups[g],parts=[];
+        for(let p=0;p<group.pages.length;p++){
+          const page=group.pages[p],blocks=pageExportBlocks(page);
+          for(let b=0;b<blocks.length;b++){
+            const block=blocks[b];
+            if(block.type==='text')parts.push('<p>'+esc(block.text)+'</p>');
+            else if(block.type==='heading')parts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+            else if(block.type==='graphic'){
+              const crop=await cropVisualRegionBlob(page,block.region),dataUrl=await blobToDataUrl(crop);
+              parts.push('<figure class="edition-graphic"><img src="'+dataUrl+'" alt="'+esc(block.region.label||'Elemento gráfico da edição')+'"/></figure>');graphicCount++;
+            }
+          }
+        }
+        chapters.push('<section class="chapter"><h1>'+esc(group.title)+'</h1>'+parts.join('')+'</section>');
+      }
+      const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(project.title)+'</title><style>'+
+        '@page{size:A5 portrait;margin:18mm 14mm 18mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}'+
+        '.book-cover{min-height:174mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page;page-break-after:always;padding:0 4mm}.book-title{font-size:24pt;line-height:1.25;margin:0 0 12mm;font-weight:700}.book-author{font-size:12pt;margin:0;text-indent:0;text-align:center}'+
+        '.chapter{break-before:auto;page-break-before:auto}.chapter+.chapter{break-before:page;page-break-before:always}.chapter h1{font-size:18pt;line-height:1.25;text-align:center;margin:0 0 10mm;break-after:avoid-page;page-break-after:avoid}'+
+        'h2.edition-heading{font-size:15pt;text-align:center;line-height:1.25;margin:1.6em 0 1em;break-after:avoid}p{font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.55;text-align:justify;text-indent:1.2cm;margin:0 0 .7em;orphans:3;widows:3;hyphens:auto}'+
+        '.edition-graphic{margin:1.1em auto;text-align:center;break-inside:avoid;page-break-inside:avoid}.edition-graphic img{display:block;max-width:76%;max-height:85mm;width:auto;height:auto;object-fit:contain;margin:0 auto}'+
+        '@media screen{body{max-width:180mm;margin:18px auto;padding:18px;background:#fff}.book-cover{min-height:220mm;border-bottom:1px solid #ddd}.chapter{margin:0 auto 18mm}}'+
+        '</style></head><body><header class="book-cover"><h1 class="book-title">'+esc(project.title)+'</h1>'+(project.author?'<p class="book-author">'+esc(project.author)+'</p>':'')+'</header>'+chapters.join('')+'<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),900));</script></body></html>';
+      const printWindow=window.open('','_blank');
+      if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
+      printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
+    }catch(error){showMessage('Falha ao preparar PDF',error.message||String(error));}
+    finally{setBusy(false);}
   }
   async function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});}
   async function dataUrlToBlob(data){const response=await fetch(data);return response.blob();}
