@@ -339,7 +339,7 @@ try {
       hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
     };
   });
-  if (restoredProject.pageCount !== 3 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
+  if (restoredProject.pageCount !== 5 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
     throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
