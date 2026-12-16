@@ -34,7 +34,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR e layout — versão 0.4.0\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
+## Melhorias do OCR, layout e exportação — versão 0.4.2\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
 - A saída de blocos do Tesseract é organizada em regiões, parágrafos e linhas com caixas delimitadoras na escala original da imagem. O painel permite alternar a camada exibida.
 - A análise é geométrica e limitada aos elementos de texto retornados pelo OCR; não reconhece nem classifica imagens, títulos, legendas, colunas editoriais ou ornamentos.\n\n## Primeiro teste recomendado
 
@@ -42,8 +42,8 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 2. Importe 2 ou 3 fotos nítidas de páginas, ou um PDF curto.
 3. Execute o OCR.
 4. Abra cada página, confira o texto com a imagem e edite o que for necessário.
-5. Preencha o fólio impresso e o nome do capítulo. Para testar capítulos diferentes, use títulos como `Três` e `Quatro`.
-6. Teste **Ordenar por fólio** quando todas as páginas tiverem números únicos.
+5. Informe o número impresso da página apenas se quiser guardar esse metadado; ele não é obrigatório para organizar.
+6. Use **Organizar automaticamente** para ordenar pelos nomes dos arquivos e pela sequência de origem do PDF.
 7. Gere um EPUB e use **Salvar PDF** para abrir a janela de impressão e escolher **Salvar como PDF**.
 8. Baixe também um backup JSON e guarde fora do navegador.
 
@@ -52,6 +52,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 - A organização automática usa nomes de arquivos em ordem natural e a sequência de origem do PDF. O número impresso da página é opcional e serve como metadado editorial, não é exigido para ordenar.
 - A divisão em capítulos é definida pelo campo de capítulo de cada página; ainda não há detector automático de abertura de capítulo.
 - A exportação PDF usa a função de impressão do navegador; selecione “Salvar como PDF” na caixa de impressão do Android/Chrome.
+- A exportação EPUB/PDF reúne os parágrafos das fotografias em fluxo contínuo por capítulo, sem inserir rótulos automáticos como “Captura 1” nem quebras artificiais entre fotos. A diagramação final depende do leitor EPUB ou das configurações de impressão.
 - O EPUB gerado tem texto refluível e navegação básica por capítulo, mas ainda não passou pelo EPUBCheck nesta versão.
 - Não há armazenamento remoto. Se limpar os dados do navegador ou perder o aparelho sem backup, os projetos locais podem ser perdidos.
 
