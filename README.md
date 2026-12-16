@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.12
+# Digitalizador de Livros — beta 0.4.13
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +34,16 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Segmentação e composição de elementos visuais — versão 0.4.13
+
+- Mantém a fotografia original apenas como fonte de referência no projeto; os exportadores editoriais não inserem a página inteira.
+- Depois do OCR, estima o fundo local, mascara as caixas de parágrafos reconhecidos e procura componentes de alto contraste que podem corresponder a vinhetas, ilustrações, ornamentos ou logotipos.
+- Cabeçalhos OCR curtos e títulos centralizados são apresentados como candidatos editoriais para revisão.
+- Cada região candidata pode ser incorporada como recorte de imagem, formatada como título, mantida como texto, deixada para revisão ou ignorada.
+- EPUB e PDF colocam os recortes aprovados no fluxo de leitura, em ordem vertical aproximada, sem anexar a fotografia completa.
+- Projetos antigos podem usar o botão “Detectar elementos gráficos em todas” para gerar regiões a partir das fotos já armazenadas.
+- A segmentação é heurística e conservadora. Fotografias com perspectiva, sombras, páginas coloridas, ilustrações muito próximas do texto e ornamentos complexos ainda exigem conferência humana.
 
 ## Preservação de elementos visuais da edição — versão 0.4.12
 

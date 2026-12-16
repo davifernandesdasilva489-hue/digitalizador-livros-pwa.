@@ -167,6 +167,10 @@ try {
     ctx.font = '54px Georgia';
     ctx.fillText('A entomologia estuda os insetos.', 100, 390);
     ctx.fillText('A diversidade biologica e importante.', 100, 500);
+    // Vinheta colorida separada do corpo do texto: deve virar um recorte, não uma página inteira.
+    ctx.fillStyle='#b9362f';ctx.beginPath();ctx.arc(1500,820,78,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(1500,820,34,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#b9362f';ctx.fillRect(1488,790,24,60);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     // Página sintética sem texto: um desenho branco em papel escuro, como uma vinheta editorial.
     const visualCanvas=document.createElement('canvas');visualCanvas.width=1800;visualCanvas.height=1200;
@@ -221,9 +225,20 @@ try {
   if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
   await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
+  const segmentedPages=await page.evaluate(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5);
+    const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO');
+    return ['pagina-de-teste-vero','pagina-visual-sem-texto'].map(id=>{const page=p.pages.find(x=>x.id===id);return {id,kind:page.visualRecognition?.kind,regions:page.visualRegions||[]};});
+  });
+  const mixed=segmentedPages.find(x=>x.id==='pagina-de-teste-vero'),visualOnly=segmentedPages.find(x=>x.id==='pagina-visual-sem-texto');
+  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='graphic'))throw new Error('A vinheta colorida fora do texto não foi segmentada como recorte gráfico: '+JSON.stringify(mixed?.regions));
+  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.kind==='graphic'))throw new Error('A página com desenho e sem texto não gerou recortes gráficos: '+JSON.stringify(visualOnly));
+  console.log('PASS: segmentação separou uma vinheta de uma página mista e preservou os recortes de uma página visual.');
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
-  await page.locator('#visualPreservationPanel').waitFor({state:'visible'});
-  if(!await page.locator('#visualPreservationStatus').textContent().then(value=>value.includes('conteúdo visual')))throw new Error('O painel não explicou a preservação da página visual.');
+  await page.locator('#visualRegionPanel').waitFor({state:'visible'});
+  if(await page.locator('#visualRegionList select').count()===0)throw new Error('A revisão de elementos visuais não exibiu as regiões candidatas.');
   await page.locator('#pageList .page-item').filter({hasText:'Captura 1'}).click();
 
   const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
@@ -253,7 +268,7 @@ try {
   await page.locator('#exportEpubButton').click();
   try {
     await page.waitForFunction(() => {
-      const success = document.querySelector('#toast')?.textContent.includes('EPUB gerado.');
+      const success = document.querySelector('#toast')?.textContent.includes('EPUB editorial gerado');
       const failure = document.querySelector('#messageDialog')?.open;
       return success || failure;
     }, null, { timeout: 30000 });
@@ -282,10 +297,14 @@ try {
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
     }
-    return { mime, chapter, epubBase64: btoa(binary) };
+    const images=Object.keys(zip.files).filter(name=>name.startsWith('OEBPS/images/'));
+    return { mime, chapter, images, epubBase64: btoa(binary) };
   });
   if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
+  }
+  if(epubOutput.images.length<1||!epubOutput.chapter.includes('class="edition-graphic"')||epubOutput.chapter.includes('pagina-original-')) {
+    throw new Error('O EPUB não incorporou recortes gráficos isolados ou ainda está anexando páginas inteiras: '+JSON.stringify({images:epubOutput.images.length,hasGraphic:epubOutput.chapter.includes('class="edition-graphic"')}));
   }
   if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
     throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
@@ -310,6 +329,9 @@ try {
   await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
   const pdfHtml = await pdfPopup.content();
   if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
+  if(!pdfHtml.includes('class="edition-graphic"')||!pdfHtml.includes('data:image/png;base64,')||pdfHtml.includes('scan-page')) {
+    throw new Error('O PDF não posicionou os recortes gráficos no fluxo de texto ou incluiu uma página-fotografia inteira.');
+  }
   if (!pdfHtml.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>') || !pdfHtml.includes('Texto corrigido manualmente deve ser mantido.') || pdfHtml.includes('Texto antigo do OCR.')) {
     throw new Error('O documento PDF não preservou a estrutura geométrica ou a transcrição corrigida manualmente.');
   }
@@ -333,47 +355,6 @@ try {
 
   await pdfPopup.close();
   console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
-
-  await page.evaluate(() => { window.__generatedDownloadBlobs = []; });
-  await page.locator('#exportHybridEpubButton').click();
-  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('EPUB híbrido gerado') || document.querySelector('#messageDialog')?.open, null, { timeout: 60000 });
-  const hybridFailure=await page.evaluate(()=>{const d=document.querySelector('#messageDialog');return d?.open?{title:document.querySelector('#messageTitle')?.textContent,body:document.querySelector('#messageBody')?.textContent}:null;});
-  if(hybridFailure)throw new Error('Falha na exportação EPUB híbrida: '+JSON.stringify(hybridFailure));
-  const hybridOutput=await page.evaluate(async()=>{
-    const blob=window.__generatedDownloadBlobs?.[0];
-    if(!blob||typeof JSZip==='undefined')throw new Error('O EPUB híbrido não gerou um Blob acessível.');
-    const zip=await JSZip.loadAsync(blob);
-    const names=Object.keys(zip.files);
-    const images=names.filter(name=>name.startsWith('OEBPS/images/'));
-    const chapter=await zip.file('OEBPS/chapter-1.xhtml').async('string');
-    const mime=await zip.file('mimetype').async('string');
-    const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
-    for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));
-    return {images,chapter,mime,epubBase64:btoa(binary)};
-  });
-  if(hybridOutput.images.length<4||!hybridOutput.chapter.includes('Abrir imagem original da página')||!hybridOutput.chapter.includes('class="visual-page"')||hybridOutput.mime!=='application/epub+zip'){
-    throw new Error('EPUB híbrido não preservou páginas visuais, imagens originais e transcrição: '+JSON.stringify({images:hybridOutput.images.length,mime:hybridOutput.mime,hasLink:hybridOutput.chapter.includes('Abrir imagem original da página'),hasVisual:hybridOutput.chapter.includes('class="visual-page"')}));
-  }
-  await writeFile('/tmp/digitalizador-livros-hybrid.epub',Buffer.from(hybridOutput.epubBase64,'base64'));
-  console.log('PASS: EPUB híbrido incorporou as imagens da edição e exibiu páginas sem texto como imagem integral.');
-
-  const facsimilePopupPromise=page.waitForEvent('popup',{timeout:30000}).catch(()=>null);
-  await page.locator('#exportFacsimilePdfButton').click();
-  const facsimilePopup=await facsimilePopupPromise;
-  if(!facsimilePopup)throw new Error('A janela para preparar PDF fac-símile não abriu.');
-  await facsimilePopup.waitForFunction(()=>document.querySelectorAll('.scan-page img').length>=4,null,{timeout:30000});
-  const facsimileCheck=await facsimilePopup.evaluate(()=>({
-    count:document.querySelectorAll('.scan-page img').length,
-    allOriginals:[...document.querySelectorAll('.scan-page img')].every(img=>img.src.startsWith('data:image/')),
-    contain:getComputedStyle(document.querySelector('.scan-page img')).objectFit,
-    pageWidth:getComputedStyle(document.querySelector('.scan-page')).width
-  }));
-  if(facsimileCheck.count<4||!facsimileCheck.allOriginals||facsimileCheck.contain!=='contain')throw new Error('PDF fac-símile não preservou as imagens e proporções originais: '+JSON.stringify(facsimileCheck));
-  await facsimilePopup.close();
-  console.log('PASS: PDF fac-símile preparou uma imagem original por página, sem deformar as proporções.');
-
-
-
 
   // Confere o ciclo de backup/restauração, inclusive os Blobs das imagens.
   const backupDownloadPromise = page.waitForEvent('download');
@@ -502,20 +483,22 @@ try {
   const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
   const epubStart = appSource.indexOf('async function exportEpub()');
   const epubEnd = appSource.indexOf('function exportPdf()', epubStart);
-  const pdfSourceEnd = appSource.indexOf('async function exportHybridEpub()', epubEnd);
-  const pdfSource = appSource.slice(epubEnd, pdfSourceEnd);
+  const pdfSource = appSource.slice(epubEnd);
   const epubSource = appSource.slice(epubStart, epubEnd);
   const epubForbidden = ['Captura ${page.order}', 'class="pagebreak"', 'Página ${esc(page.printedPage}'];
   const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page'];
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
-  if (!epubSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))') || !pdfSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))')) throw new Error('Exportação não está usando o reconstrutor de parágrafos com fallback seguro.');
+  if (!epubSource.includes('pageExportBlocks(page)') || !pdfSource.includes('pageExportBlocks(page)') || !epubSource.includes('cropVisualRegionBlob(page,block.region)') || !pdfSource.includes('cropVisualRegionBlob(page,block.region)')) throw new Error('Exportação não está reconstruindo o texto com os recortes gráficos aprovados.');
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
-  if (!appSource.includes('visualRecognition') || !appSource.includes('async function exportHybridEpub') || !appSource.includes('async function exportFacsimilePdf')) {
-    throw new Error('A classificação conservadora de páginas visuais ou os exportadores de preservação integral estão ausentes.');
+  if (!appSource.includes('async function detectPageVisualRegions') || !appSource.includes('async function cropVisualRegionBlob') || !appSource.includes('function pageExportBlocks')) {
+    throw new Error('O detector de regiões visuais, o recortador ou o reconstrutor editorial não está disponível.');
   }
-  if (!appSource.includes('exportHybridEpubButton') || !appSource.includes('exportFacsimilePdfButton')) {
-    throw new Error('Os controles das exportações com preservação visual não estão conectados.');
+  if (appSource.includes('async function exportFacsimilePdf') || appSource.includes('exportFacsimilePdfButton') || appSource.includes('exportHybridEpubButton')) {
+    throw new Error('Um exportador que reproduz páginas fotográficas inteiras ainda está ativo.');
+  }
+  if (!appSource.includes('class="edition-graphic"') || !appSource.includes('visualRegionList')) {
+    throw new Error('Os recortes gráficos não estão sendo inseridos no fluxo editorial ou revisados na interface.');
   }
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
 

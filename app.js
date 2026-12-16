@@ -265,15 +265,16 @@
     if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>renderPageLayout(page); img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
     renderPageLayout(page);
+    renderVisualRegionPanel(page);
     const visualPanel=$('visualPreservationPanel');
     visualPanel.classList.toggle('hidden',!page.imageBlob);
     const visualStatus=$('visualPreservationStatus');
     if(page.visualRecognition?.kind==='visual-only'){
-      visualStatus.textContent='O OCR não encontrou texto legível. Esta página será tratada como conteúdo visual e preservada integralmente, sem ser descartada.';
+      visualStatus.textContent='O OCR não encontrou texto legível. A segmentação procura recortar apenas os desenhos e ornamentos para inseri-los no fluxo do livro; a fotografia inteira fica apenas como referência.';
     } else if(page.visualRecognition?.kind==='text-plus-original'){
-      visualStatus.textContent='Texto reconhecido. A imagem original também será preservada para conferir logotipos, vinhetas, ilustrações, ornamentos e paginação da edição.';
+      visualStatus.textContent='Texto reconhecido. A análise procura áreas não textuais e apresenta cabeçalhos para revisão, para que logotipos e vinhetas entrem como recortes independentes.';
     } else {
-      visualStatus.textContent='A fotografia original está guardada. O OCR ainda não foi executado; a imagem poderá ser preservada junto da transcrição.';
+      visualStatus.textContent='A fotografia original fica guardada como fonte. Detecte as regiões após executar o OCR para separar texto e elementos gráficos.';
     }
     const qualityPanel = $('ocrQualityPanel');
     const qualityStatus = $('ocrQualityStatus');
@@ -303,6 +304,12 @@
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
   $('layoutLayerSelect').addEventListener('change',()=>renderPageLayout(selectedPage()));
+  $('visualRegionList').addEventListener('change',async event=>{
+    const select=event.target.closest('select[data-region-id]');if(!select)return;
+    const page=selectedPage(),region=(page?.visualRegions||[]).find(item=>item.id===select.dataset.regionId);if(!region)return;
+    region.kind=select.value;await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
+    showToast('Tratamento do elemento visual salvo neste dispositivo.');
+  });
 
 
   function renderSpellcheckPanel(message) {
@@ -492,7 +499,7 @@
   }
   function setBusy(value) {
     state.busy=value;
-    ['runOcrButton','sortPagesButton','exportEpubButton','exportPdfButton','exportHybridEpubButton','exportFacsimilePdfButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
+    ['runOcrButton','sortPagesButton','exportEpubButton','exportPdfButton','detectVisualRegionsButton','detectAllVisualRegionsButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
   }
   async function getOcrWorker() {
     if (state.worker) return state.worker;
@@ -534,19 +541,283 @@
   function normalizeOcrLayout(data, imageWidth, imageHeight) {
     const valid=box=>box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0;
     const blocks=[],paragraphs=[],lines=[];
-    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:`b${bi}`,bbox:block.bbox,text:String(block.text||'').slice(0,500)});
-      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:`b${bi}p${pi}`,bbox:p.bbox,text:String(p.text||'')});
-        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:`b${bi}p${pi}l${li}`,bbox:line.bbox,text:String(line.text||'').slice(0,300)});});});});
+    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:'b'+bi,bbox:block.bbox,text:String(block.text||'').slice(0,500),confidence:Number.isFinite(block.confidence)?block.confidence:null});
+      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:'b'+bi+'p'+pi,bbox:p.bbox,text:String(p.text||''),confidence:Number.isFinite(p.confidence)?p.confidence:null});
+        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:'b'+bi+'p'+pi+'l'+li,bbox:line.bbox,text:String(line.text||'').slice(0,300),confidence:Number.isFinite(line.confidence)?line.confidence:null});});});});
     return {source:'tesseract-blocks',imageWidth:Number(imageWidth)||null,imageHeight:Number(imageHeight)||null,blocks,paragraphs,lines,analyzedAt:Date.now()};
   }
   function renderPageLayout(page) {
-    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout;
-    const ok=!!(layout?.imageWidth&&layout?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
-    const layer=$('layoutLayerSelect').value||'blocks',items=layout[layer]||[],colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e'},ns='http://www.w3.org/2000/svg';
-    items.forEach((item,i)=>{const r=document.createElementNS(ns,'rect'),b=item.bbox;r.setAttribute('x',b.x0);r.setAttribute('y',b.y0);r.setAttribute('width',b.x1-b.x0);r.setAttribute('height',b.y1-b.y0);r.setAttribute('fill',colors[layer]);r.setAttribute('fill-opacity','.08');r.setAttribute('stroke',colors[layer]);r.setAttribute('stroke-width','3');r.setAttribute('vector-effect','non-scaling-stroke');r.dataset.layoutIndex=String(i+1);overlay.appendChild(r);});
-    $('layoutSummary').textContent=`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR. Análise geométrica, sem classificação editorial.`;
-    const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
+    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page&&page.ocrLayout;
+    const ok=!!(layout&&layout.imageWidth&&layout.imageHeight);
+    panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
+    const layer=$('layoutLayerSelect').value||'blocks';
+    const items=layer==='visuals'?(page.visualRegions||[]):(layout[layer]||[]);
+    const colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visuals:'#ff9b70'},ns='http://www.w3.org/2000/svg';
+    items.forEach((item,i)=>{
+      const rect=document.createElementNS(ns,'rect'),b=item.bbox;
+      rect.setAttribute('x',b.x0);rect.setAttribute('y',b.y0);rect.setAttribute('width',b.x1-b.x0);rect.setAttribute('height',b.y1-b.y0);
+      rect.setAttribute('fill',colors[layer]);rect.setAttribute('fill-opacity','.09');rect.setAttribute('stroke',colors[layer]);
+      rect.setAttribute('stroke-width','3');rect.setAttribute('vector-effect','non-scaling-stroke');rect.dataset.layoutIndex=String(i+1);
+      if(layer==='visuals')rect.dataset.regionId=item.id;
+      overlay.appendChild(rect);
+    });
+    $('layoutSummary').textContent=layer==='visuals'
+      ? items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.'
+      : layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
+    const img=$('pagePreview');
+    if(img.complete&&img.naturalWidth){
+      const scale=Math.min(1,360/img.naturalHeight);
+      stage.style.width=Math.round(img.naturalWidth*scale)+'px';stage.style.height=Math.round(img.naturalHeight*scale)+'px';
+      overlay.setAttribute('viewBox','0 0 '+layout.imageWidth+' '+layout.imageHeight);overlay.setAttribute('preserveAspectRatio','none');
+    }
   }
+
+  function validRegionBox(box,width,height){
+    return !!(box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0&&box.x0>=0&&box.y0>=0&&box.x1<=width+1&&box.y1<=height+1);
+  }
+  function boxOverlapRatio(a,b){
+    const x0=Math.max(a.x0,b.x0),y0=Math.max(a.y0,b.y0),x1=Math.min(a.x1,b.x1),y1=Math.min(a.y1,b.y1);
+    if(x1<=x0||y1<=y0)return 0;
+    return ((x1-x0)*(y1-y0))/Math.max(1,(a.x1-a.x0)*(a.y1-a.y0));
+  }
+  function mergeNearbyBoxes(boxes,gap){
+    const merged=[];
+    boxes.forEach(source=>{
+      let box={x0:source.x0,y0:source.y0,x1:source.x1,y1:source.y1,area:source.area||0};
+      for(let i=0;i<merged.length;){
+        const other=merged[i],dx=Math.max(0,other.x0-box.x1,box.x0-other.x1),dy=Math.max(0,other.y0-box.y1,box.y0-other.y1);
+        if(dx<=gap&&dy<=gap){
+          box={x0:Math.min(box.x0,other.x0),y0:Math.min(box.y0,other.y0),x1:Math.max(box.x1,other.x1),y1:Math.max(box.y1,other.y1),area:box.area+other.area};
+          merged.splice(i,1);i=0;
+        }else i++;
+      }
+      merged.push(box);
+    });
+    return merged;
+  }
+
+  async function detectPageVisualRegions(page){
+    if(!page||!page.imageBlob)return [];
+    let bitmap=null;
+    try{
+      bitmap=await createImageBitmap(page.imageBlob);
+      const originalWidth=bitmap.width,originalHeight=bitmap.height;
+      const scale=Math.min(1,1100/Math.max(originalWidth,originalHeight));
+      const width=Math.max(1,Math.round(originalWidth*scale)),height=Math.max(1,Math.round(originalHeight*scale));
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+      const context=canvas.getContext('2d',{willReadFrequently:true});
+      context.drawImage(bitmap,0,0,width,height);
+      const rgba=context.getImageData(0,0,width,height).data;
+      const size=width*height,gray=new Uint8Array(size);
+      for(let i=0,p=0;i<rgba.length;i+=4,p++)gray[p]=Math.round(rgba[i]*.299+rgba[i+1]*.587+rgba[i+2]*.114);
+
+      // Integral image estimates local paper/background tone and compensates for camera shadows.
+      const stride=width+1,integral=new Float32Array((width+1)*(height+1));
+      for(let y=1;y<=height;y++){
+        let row=0,src=(y-1)*width,dst=y*stride,above=(y-1)*stride;
+        for(let x=1;x<=width;x++){row+=gray[src+x-1];integral[dst+x]=integral[above+x]+row;}
+      }
+      const textBoxes=((page.ocrLayout&&page.ocrLayout.lines&&page.ocrLayout.lines.length)?page.ocrLayout.lines:(page.ocrLayout&&page.ocrLayout.paragraphs||[])).filter(p=>p.bbox).map(p=>{
+        const b=p.bbox,pad=Math.max(3,Math.min(7,(b.y1-b.y0)*.08));
+        return {x0:Math.max(0,b.x0*scale-pad),y0:Math.max(0,b.y0*scale-pad),x1:Math.min(width,b.x1*scale+pad),y1:Math.min(height,b.y1*scale+pad)};
+      });
+      const excluded=new Uint8Array(size);
+      textBoxes.forEach(b=>{
+        const x0=Math.max(0,Math.floor(b.x0)),x1=Math.min(width-1,Math.ceil(b.x1));
+        const y0=Math.max(0,Math.floor(b.y0)),y1=Math.min(height-1,Math.ceil(b.y1));
+        for(let y=y0;y<=y1;y++)excluded.fill(1,y*width+x0,y*width+x1+1);
+      });
+      const radius=Math.max(8,Math.round(Math.min(width,height)*.012));
+      const mask=new Uint8Array(size);
+      for(let y=0;y<height;y++){
+        const y0=Math.max(0,y-radius),y1=Math.min(height-1,y+radius),top=y0*stride,bottom=(y1+1)*stride;
+        for(let x=0;x<width;x++){
+          const p=y*width+x;if(excluded[p])continue;
+          const x0=Math.max(0,x-radius),x1=Math.min(width-1,x+radius);
+          const sum=integral[bottom+x1+1]-integral[top+x1+1]-integral[bottom+x0]+integral[top+x0];
+          const mean=sum/((x1-x0+1)*(y1-y0+1));
+          if(Math.abs(gray[p]-mean)>=40)mask[p]=1;
+        }
+      }
+      // Small dilation reconnects strokes within an ornament without rebuilding entire page areas.
+      const horizontal=new Uint8Array(size),dilated=new Uint8Array(size);
+      for(let y=0;y<height;y++){
+        const row=y*width;
+        for(let x=0;x<width;x++){
+          let value=0;
+          for(let dx=-2;dx<=2&&!value;dx++){const xx=x+dx;if(xx>=0&&xx<width)value=mask[row+xx];}
+          horizontal[row+x]=value;
+        }
+      }
+      for(let y=0;y<height;y++){
+        const row=y*width;
+        for(let x=0;x<width;x++){
+          let value=0;
+          for(let dy=-2;dy<=2&&!value;dy++){const yy=y+dy;if(yy>=0&&yy<height)value=horizontal[yy*width+x];}
+          dilated[row+x]=value;
+        }
+      }
+      const visited=new Uint8Array(size),stack=new Int32Array(size),components=[];
+      const minPixels=Math.max(28,Math.floor(size*.00012));
+      for(let seed=0;seed<size;seed++){
+        if(!dilated[seed]||visited[seed])continue;
+        let top=0;stack[top++]=seed;visited[seed]=1;
+        let count=0,minX=width,minY=height,maxX=0,maxY=0;
+        while(top){
+          const p=stack[--top],x=p%width,y=(p/width)|0;count++;
+          if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+          for(let dy=-1;dy<=1;dy++){
+            const yy=y+dy;if(yy<0||yy>=height)continue;
+            for(let dx=-1;dx<=1;dx++){
+              if(!dx&&!dy)continue;
+              const xx=x+dx;if(xx<0||xx>=width)continue;
+              const q=yy*width+xx;
+              if(dilated[q]&&!visited[q]){visited[q]=1;stack[top++]=q;}
+            }
+          }
+        }
+        const bw=maxX-minX+1,bh=maxY-minY+1,boxArea=bw*bh;
+        if(count>=minPixels&&bw>=18&&bh>=18&&boxArea>=size*.00045&&boxArea<=size*.28){
+          components.push({x0:minX,y0:minY,x1:maxX+1,y1:maxY+1,area:count});
+        }
+      }
+      const merged=mergeNearbyBoxes(components,Math.max(8,Math.round(Math.min(width,height)*.012)));
+      const visualCandidates=merged.filter(b=>{
+        const bw=b.x1-b.x0,bh=b.y1-b.y0;
+        return bw>=22&&bh>=22&&(bw*bh)<=size*.3;
+      }).sort((a,b)=>(b.area||0)-(a.area||0)).slice(0,24).map((b,index)=>{
+        const padX=Math.max(7,(b.x1-b.x0)*.035),padY=Math.max(7,(b.y1-b.y0)*.035);
+        const bbox={x0:Math.max(0,(b.x0-padX)/scale),y0:Math.max(0,(b.y0-padY)/scale),x1:Math.min(originalWidth,(b.x1+padX)/scale),y1:Math.min(originalHeight,(b.y1+padY)/scale)};
+        return {id:'visual-'+Math.round(b.x0)+'-'+Math.round(b.y0)+'-'+index,source:'contrast-region',kind:'graphic',bbox,text:'',label:'Elemento gráfico detectado'};
+      });
+
+      const paragraphs=(page.ocrLayout&&page.ocrLayout.paragraphs||[]).filter(p=>validRegionBox(p.bbox,originalWidth,originalHeight)&&String(p.text||'').trim());
+      const headerParas=paragraphs.filter(p=>p.bbox.y0<originalHeight*.14&&String(p.text).trim().length<=180);
+      const regions=visualCandidates.slice();
+      if(headerParas.length){
+        const bbox=headerParas.reduce((acc,p)=>({x0:Math.min(acc.x0,p.bbox.x0),y0:Math.min(acc.y0,p.bbox.y0),x1:Math.max(acc.x1,p.bbox.x1),y1:Math.max(acc.y1,p.bbox.y1)}),{x0:Infinity,y0:Infinity,x1:0,y1:0});
+        const text=headerParas.map(p=>String(p.text||'').trim()).filter(Boolean).join(' ');
+        if(bbox.y1-bbox.y0<originalHeight*.2&&text){const padX=Math.max(10,originalWidth*.018),padY=Math.max(8,originalHeight*.008);bbox.x0=Math.max(0,bbox.x0-padX);bbox.y0=Math.max(0,bbox.y0-padY);bbox.x1=Math.min(originalWidth,bbox.x1+padX);bbox.y1=Math.min(originalHeight,bbox.y1+padY);regions.push({id:'header-'+Math.round(bbox.x0)+'-'+Math.round(bbox.y0),source:'ocr-header',kind:'review',bbox:bbox,text:text,label:'Cabeçalho / possível logotipo — revisar'});}
+      }
+      paragraphs.filter(p=>{
+        const text=String(p.text||'').trim(),box=p.bbox,center=(box.x0+box.x1)/2;
+        const y=box.y0/originalHeight,wordCount=(text.match(/\S+/g)||[]).length;
+        return y>=.14&&y<.42&&text.length<=75&&wordCount<=10&&(box.x1-box.x0)<originalWidth*.8&&Math.abs(center-originalWidth/2)<originalWidth*.28;
+      }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'heading',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Título ou subtítulo reconhecido'}));
+      const unique=[];
+      regions.sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0).forEach(region=>{
+        const duplicate=unique.some(existing=>boxOverlapRatio(existing.bbox,region.bbox)>.72&&existing.source===region.source);
+        if(!duplicate)unique.push(region);
+      });
+      return unique.slice(0,32);
+    }catch(error){
+      page.visualRegionError=String(error&&error.message||error).slice(0,180);
+      return [];
+    }finally{if(bitmap)bitmap.close();}
+  }
+
+  function renderVisualRegionPanel(page){
+    const panel=$('visualRegionPanel'),list=$('visualRegionList'),summary=$('visualRegionSummary'),button=$('detectVisualRegionsButton');
+    if(!page||!page.imageBlob){panel.classList.add('hidden');return;}
+    panel.classList.remove('hidden');list.replaceChildren();button.disabled=!!state.busy;
+    const regions=page.visualRegions||[],approved=regions.filter(r=>r.kind==='graphic').length,review=regions.filter(r=>r.kind==='review').length;
+    summary.textContent=page.visualRegionAnalyzedAt
+      ? regions.length+' região(ões) sugeridas · '+approved+' como elemento gráfico · '+review+' aguardando sua decisão.'
+      : 'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
+    if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
+    if(!regions.length){
+      const empty=document.createElement('p');empty.className='visual-region-empty';
+      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado fora das regiões de texto. Isso não significa que a página não tenha elementos visuais.':'Use “Detectar elementos” para procurar ilustrações, logotipos, vinhetas e ornamentos.';
+      list.appendChild(empty);return;
+    }
+    regions.forEach((region,index)=>{
+      const row=document.createElement('div');row.className='visual-region-item';
+      const copy=document.createElement('div');copy.className='visual-region-copy';
+      const title=document.createElement('strong');title.textContent=region.label||('Região visual '+(index+1));
+      const details=document.createElement('small');
+      details.textContent=region.source==='ocr-header'?'Texto localizado no cabeçalho; pode ser logotipo ou composição tipográfica.':region.source==='ocr-heading'?'Texto curto centralizado na parte superior; provável título.':'Área de alto contraste fora das caixas de texto reconhecidas.';
+      copy.append(title,details);
+      const controls=document.createElement('div');controls.className='visual-region-controls';
+      const select=document.createElement('select');select.dataset.regionId=region.id;select.setAttribute('aria-label','Como tratar esta região visual');
+      [['graphic','Incorporar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
+        const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];select.appendChild(option);
+      });
+      controls.appendChild(select);row.append(copy,controls);list.appendChild(row);
+    });
+  }
+
+  async function analyzeSelectedPageVisuals(){
+    const page=selectedPage();if(!page||!page.imageBlob)return;
+    updateCurrentPageFromForm();setBusy(true);$('ocrProgressWrap').classList.remove('hidden');
+    $('ocrProgressText').textContent='Detectando desenhos, logotipos e regiões não textuais…';
+    try{
+      page.visualRegions=await detectPageVisualRegions(page);page.visualRegionAnalyzedAt=Date.now();delete page.visualRegionError;
+      await saveProject();renderPageList();renderEditor();
+      showToast(page.visualRegions.length+' região(ões) detectada(s). Revise as sugestões antes de exportar.');
+      if(!page.ocrLayout)showMessage('Reconhecimento de texto recomendado','Execute o OCR antes da segmentação para que as caixas de texto sejam retiradas da análise visual. Sem as caixas de texto, palavras e desenhos podem aparecer juntos como um único recorte.');
+    }catch(error){showMessage('Falha na análise visual',error.message||String(error));}
+    finally{setBusy(false);$('ocrProgressWrap').classList.add('hidden');renderVisualRegionPanel(page);}
+  }
+
+  async function analyzeAllProjectVisuals(){
+    const pages=pageOrder(state.activeProject).filter(p=>p.imageBlob);
+    if(!pages.length)return showMessage('Nenhuma página com imagem','Adicione as fotografias antes de detectar elementos.');
+    const withoutOcr=pages.filter(p=>!p.ocrLayout).length;
+    if(withoutOcr&&!confirm(withoutOcr+' página(s) ainda não têm geometria do OCR. O detector poderá confundir texto e elementos gráficos nessas páginas. Continuar mesmo assim?'))return;
+    setBusy(true);$('ocrProgressWrap').classList.remove('hidden');let analyzed=0,totalRegions=0;
+    try{
+      for(let i=0;i<pages.length;i++){
+        const page=pages[i];$('ocrProgress').style.width=Math.round(i/pages.length*100)+'%';
+        $('ocrProgressText').textContent='Analisando elementos visuais: '+(i+1)+' de '+pages.length+'…';
+        page.visualRegions=await detectPageVisualRegions(page);page.visualRegionAnalyzedAt=Date.now();delete page.visualRegionError;
+        totalRegions+=page.visualRegions.length;analyzed++;await saveProject();
+      }
+      renderPageList();renderEditor();
+      showMessage('Análise visual concluída',analyzed+' página(s) analisadas e '+totalRegions+' região(ões) candidata(s) encontradas. Revise cada região e escolha se ela deve virar imagem, título, texto ou ser ignorada.');
+    }catch(error){showMessage('Análise visual interrompida',analyzed+' página(s) foram salvas. '+(error.message||error));}
+    finally{setBusy(false);$('ocrProgressWrap').classList.add('hidden');}
+  }
+
+  function visualRegionSuppressesText(region){
+    return region.source==='ocr-header'||region.source==='ocr-heading';
+  }
+  function pageExportBlocks(page){
+    const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
+    const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity));
+    const useGeometry=detected.length===paragraphs.length&&comparableParagraphText(detected.map(item=>item.text).join(' '))===comparableParagraphText(paragraphs.join(' '));
+    const height=page&&page.ocrLayout&&page.ocrLayout.imageHeight||Math.max(1,paragraphs.length);
+    const blocks=paragraphs.map((text,index)=>({type:'text',text:text,bbox:useGeometry?detected[index].bbox:null,y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length)}));
+    const regions=page.visualRegions||[];
+    regions.forEach(region=>{
+      if(region.kind==='graphic')blocks.push({type:'graphic',region:region,y:region.bbox.y0});
+      else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,y:region.bbox.y0});
+    });
+    const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
+    const filtered=blocks.filter(block=>{
+      if(block.type!=='text')return true;
+      return !suppressors.some(region=>{
+        if(block.bbox&&boxOverlapRatio(block.bbox,region.bbox)>.45)return true;
+        const blockText=comparableParagraphText(block.text),regionText=comparableParagraphText(region.text||'');
+        return !!(blockText&&regionText&&blockText===regionText);
+      });
+    });
+    return filtered.sort((a,b)=>a.y-b.y||(a.type==='graphic'?-1:1));
+  }
+
+  async function cropVisualRegionBlob(page,region){
+    if(!page||!page.imageBlob||!region||!region.bbox)throw new Error('A região selecionada não tem imagem ou coordenadas válidas.');
+    const bitmap=await createImageBitmap(page.imageBlob);
+    try{
+      const b=region.bbox,x0=Math.max(0,Math.floor(b.x0)),y0=Math.max(0,Math.floor(b.y0));
+      const x1=Math.min(bitmap.width,Math.ceil(b.x1)),y1=Math.min(bitmap.height,Math.ceil(b.y1)),sw=x1-x0,sh=y1-y0;
+      if(sw<8||sh<8)throw new Error('A região visual selecionada é pequena demais para exportação.');
+      const scale=Math.min(1,1800/Math.max(sw,sh));
+      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(sw*scale));canvas.height=Math.max(1,Math.round(sh*scale));
+      canvas.getContext('2d').drawImage(bitmap,x0,y0,sw,sh,0,0,canvas.width,canvas.height);
+      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Não foi possível recortar o elemento visual.')),'image/png'));
+    }finally{bitmap.close();}
+  }
+
   function lowConfidenceWords(data) {
     // Tesseract.js 6+ retorna palavras dentro das linhas dos blocos, em vez
     // de preencher automaticamente data.words como nas versões anteriores.
@@ -598,7 +869,10 @@
         const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
         page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
         const hasReadableText=/[\p{L}\p{N}]{2,}/u.test(page.text);
-        page.visualRecognition={version:1,kind:hasReadableText?'text-plus-original':'visual-only',method:'ocr-text-presence',originalImagePreserved:!!page.imageBlob,assessedAt:Date.now()};
+        page.visualRecognition={version:2,kind:hasReadableText?'text-plus-original':'visual-only',method:'ocr-text-presence',originalImagePreserved:!!page.imageBlob,assessedAt:Date.now()};
+        $('ocrProgressText').textContent='OCR concluído nesta página. Identificando elementos gráficos…';
+        page.visualRegions=await detectPageVisualRegions(page);
+        page.visualRegionAnalyzedAt=Date.now();
         analyzePage(page);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
@@ -652,164 +926,103 @@
     return {pages,groups};
   }
   async function exportEpub() {
-    const bookProject = state.activeProject;
-    if (!bookProject?.pages?.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
-    try { await ensureJSZip(); } catch (error) { return showMessage('Biblioteca EPUB indisponível',error.message||String(error)); }
-    const empty=bookProject.pages.filter(p=>!p.text.trim()).length;
-    if (empty && !confirm(`${empty} página(s) ainda não têm texto. O EPUB será gerado sem o conteúdo dessas páginas. Continuar?`)) return;
-    setBusy(true);
-    try {
-      const zip=new JSZip(); zip.file('mimetype','application/epub+zip',{compression:'STORE'});
-      zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-      const {groups}=buildBookHtml(bookProject); const oebps=zip.folder('OEBPS');
-      const esc=escapeHtml; const chapterLinks=[]; const manifest=[]; const spine=[];
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}');
-      manifest.push('<item id="style" href="style.css" media-type="text/css"/>');
-      for(let i=0;i<groups.length;i++){
-        const group=groups[i], filename=`chapter-${i+1}.xhtml`,id=`chapter${i+1}`;
-        // As fotos são fontes da transcrição, não elementos editoriais do livro:
-        // não inserir rótulos "Captura", fólios automáticos nem quebras entre fotos.
-        const content=group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('');
-        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
-        oebps.file(filename,xhtml);manifest.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`);spine.push(`<itemref idref="${id}"/>`);chapterLinks.push(`<li><a href="${filename}">${esc(group.title)}</a></li>`);
-      }
-      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
-      manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
-      const identifier=`urn:uuid:${bookProject.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(bookProject.title)}</dc:title><dc:language>pt-BR</dc:language>${bookProject.author?`<dc:creator>${esc(bookProject.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
-      oebps.file('content.opf',opf);
-      const blob=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
-      downloadBlob(blob,`${slug(bookProject.title)}.epub`); showToast('EPUB gerado. Confira o arquivo em um leitor de EPUB.');
-    } catch(error){showMessage('Falha ao gerar EPUB',error.message||String(error));} finally{setBusy(false);}
-  }
-  async function exportHybridEpub() {
     const project=state.activeProject;
-    if(!project?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de exportar.');
+    if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de exportar.');
     try{await ensureJSZip();}catch(error){return showMessage('Biblioteca EPUB indisponível',error.message||String(error));}
-    const pages=pageOrder(project),scanned=pages.filter(page=>page.imageBlob);
-    if(!scanned.length)return showMessage('Imagens originais ausentes','Este projeto não contém fotografias originais para preservar.');
-    if(!confirm('O EPUB híbrido vai incluir '+scanned.length+' imagem(ns) original(is), preservando ilustrações, logotipos, vinhetas, ornamentos e a composição das páginas. O arquivo ficará maior. Continuar?'))return;
+    const pages=pageOrder(project);
+    const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
+    const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão. Elas não serão recortadas enquanto estiverem como “Deixar para revisar”. Exportar mesmo assim?'))return;
+    if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
     setBusy(true);
     try{
       const zip=new JSZip();zip.file('mimetype','application/epub+zip',{compression:'STORE'});
       zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-      const oebps=zip.folder('OEBPS'),images=oebps.folder('images'),esc=escapeHtml;
-      const manifest=['<item id="style" href="style.css" media-type="text/css"/>'],spine=[],chapterLinks=[];
-      const assetByPage=new Map(),pageHtmlById=new Map();
-      let assetIndex=0;
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i];if(!page.imageBlob)continue;
-        let blob=page.imageBlob;
-        let mime=(blob.type||'').toLowerCase();
-        if(!['image/jpeg','image/png'].includes(mime)){
-          const bitmap=await createImageBitmap(blob);
-          const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
-          canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
-          blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Não foi possível preparar uma imagem original para o EPUB.')),'image/png'));
-          canvas.width=1;canvas.height=1;mime='image/png';
-        }
-        const ext=mime==='image/png'?'png':'jpg';
-        const href='images/pagina-original-'+String(i+1).padStart(3,'0')+'.'+ext;
-        const dataUrl=await blobToDataUrl(blob);
-        images.file(href.split('/').pop(),dataUrl.slice(dataUrl.indexOf(',')+1),{base64:true});
-        const id='originalPage'+(++assetIndex);
-        manifest.push('<item id="'+id+'" href="'+href+'" media-type="'+mime+'"/>');
-        const viewerHref='pagina-original-'+String(i+1).padStart(3,'0')+'.xhtml';
-        const viewerId='originalPageViewer'+assetIndex;
-        const pageNumber=page.printedPage||String(i+1);
-        const viewerXhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="pt-BR" xml:lang="pt-BR"><head><title>Página original '+escapeHtml(pageNumber)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><figure class="visual-page"><img src="'+href+'" alt="Digitalização original da página '+escapeHtml(pageNumber)+', preservada integralmente."/><figcaption>Página original da edição.</figcaption></figure></body></html>';
-        oebps.file(viewerHref,viewerXhtml);
-        manifest.push('<item id="'+viewerId+'" href="'+viewerHref+'" media-type="application/xhtml+xml"/>');
-        // XHTML aberto por link interno precisa constar na spine; linear=no mantém fora da leitura sequencial.
-        spine.push('<itemref idref="'+viewerId+'" linear="no"/>');
-        assetByPage.set(page.id,{href,viewerHref,viewerId,id,index:i+1});
-      }
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}.source-page-link{text-indent:0;text-align:right;font-size:.82em;margin:.8em 0 1.2em;}.visual-page{margin:1em 0;text-align:center;break-inside:avoid;}.visual-page img{display:block;max-width:100%;max-height:92vh;height:auto;margin:0 auto;}.visual-page figcaption{font-size:.8em;text-align:center;margin:.5em 0;}');
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i],asset=assetByPage.get(page.id),paragraphs=pageExportParagraphs(page);
-        const textHtml=paragraphs.map(p=>'<p>'+esc(p)+'</p>').join('');
-        let pageHtml=textHtml;
-        if(asset){
-          const number=page.printedPage||String(i+1);
-          const alt='Digitalização original da página '+number+'. A imagem preserva os elementos gráficos e a diagramação da edição.';
-          if(!paragraphs.length){
-            pageHtml='<figure class="visual-page"><img src="'+asset.href+'" alt="'+esc(alt)+'"/><figcaption>Página original preservada integralmente. Não houve texto legível reconhecido pelo OCR.</figcaption></figure><p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir página original em tamanho integral</a></p>';
-          }else{
-            pageHtml+='<p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir imagem original da página '+esc(number)+'</a></p>';
+      const oebps=zip.folder('OEBPS'),images=oebps.folder('images');
+      const esc=escapeHtml,chapterLinks=[],manifest=['<item id="style" href="style.css" media-type="text/css"/>'],spine=[];
+      let imageIndex=0;
+      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;color:#111;}h1{break-before:page;text-align:center;margin:0 0 1.5em;}h2.edition-heading{font-size:1.3em;text-align:center;line-height:1.25;margin:1.6em 0 1em;break-after:avoid;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;orphans:3;widows:3;}.edition-graphic{margin:1.1em auto;text-align:center;break-inside:avoid;}.edition-graphic img{display:block;max-width:78%;max-height:45vh;width:auto;height:auto;object-fit:contain;margin:0 auto;}');
+      const built=buildBookHtml(project);
+      for(let g=0;g<built.groups.length;g++){
+        const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
+        for(let p=0;p<group.pages.length;p++){
+          const page=group.pages[p],blocks=pageExportBlocks(page);
+          for(let b=0;b<blocks.length;b++){
+            const block=blocks[b];
+            if(block.type==='text'){
+              contentParts.push('<p>'+esc(block.text)+'</p>');
+            }else if(block.type==='heading'){
+              contentParts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+            }else if(block.type==='graphic'){
+              const imageBlob=await cropVisualRegionBlob(page,block.region);
+              const name='elemento-'+String(++imageIndex).padStart(4,'0')+'.png';
+              const href='images/'+name,idImage='editionGraphic'+imageIndex;
+              images.file(name,imageBlob);
+              manifest.push('<item id="'+idImage+'" href="'+href+'" media-type="image/png"/>');
+              const alt=esc(block.region.label||'Elemento gráfico da edição');
+              contentParts.push('<figure class="edition-graphic"><img src="'+href+'" alt="'+alt+'"/></figure>');
+            }
           }
         }
-        if(!pageHtml)pageHtml='<p>Não foi possível reconhecer texto nem localizar uma imagem original nesta página.</p>';
-        pageHtmlById.set(page.id,'<section class="source-page" id="source-'+(i+1)+'">'+pageHtml+'</section>');
-      }
-      const groups=buildBookHtml(project).groups;
-      for(let i=0;i<groups.length;i++){
-        const group=groups[i],filename='chapter-'+(i+1)+'.xhtml',id='chapter'+(i+1);
-        const contentHtml=group.pages.map(page=>pageHtmlById.get(page.id)||'').join('');
-        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>'+esc(group.title)+'</h1>'+contentHtml+'</body></html>';
-        oebps.file(filename,xhtml);manifest.push('<item id="'+id+'" href="'+filename+'" media-type="application/xhtml+xml"/>');spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title)+'</a></li>');
+        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>'+esc(group.title)+'</h1>'+contentParts.join('')+'</body></html>';
+        oebps.file(filename,xhtml);
+        manifest.push('<item id="'+id+'" href="'+filename+'" media-type="application/xhtml+xml"/>');
+        spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title)+'</a></li>');
       }
       oebps.file('nav.xhtml','<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>'+chapterLinks.join('')+'</ol></nav></body></html>');
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
       const identifier='urn:uuid:'+project.id;
       const opf='<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">'+esc(identifier)+'</dc:identifier><dc:title>'+esc(project.title)+'</dc:title><dc:language>pt-BR</dc:language>'+(project.author?'<dc:creator>'+esc(project.author)+'</dc:creator>':'')+'<meta property="dcterms:modified">'+new Date().toISOString().replace(/\.\d{3}Z$/,'Z')+'</meta></metadata><manifest>'+manifest.join('')+'</manifest><spine>'+spine.join('')+'</spine></package>';
       oebps.file('content.opf',opf);
-      const output=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
-      downloadBlob(output,slug(project.title)+'-hibrido.epub');showToast('EPUB híbrido gerado com transcrições e páginas originais preservadas.');
-    }catch(error){showMessage('Falha ao gerar EPUB híbrido',error.message||String(error));}
+      const blob=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
+      downloadBlob(blob,slug(project.title)+'.epub');
+      showToast('EPUB editorial gerado com '+graphicCount+' elemento(s) gráfico(s) aprovado(s).');
+    }catch(error){showMessage('Falha ao gerar EPUB',error.message||String(error));}
     finally{setBusy(false);}
   }
-
-  async function exportFacsimilePdf() {
-    const project=state.activeProject;
-    if(!project?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const pages=pageOrder(project).filter(page=>page.imageBlob);
-    if(!pages.length)return showMessage('Imagens originais ausentes','Este projeto não contém fotografias para reproduzir.');
-    if(!confirm('O PDF fac-símile vai reproduzir '+pages.length+' página(s) como foram fotografadas, preservando desenhos, logotipos, vinhetas, ornamentos e diagramação. Páginas sem imagem serão ignoradas. Continuar?'))return;
-    setBusy(true);
-    try{
-      const items=[];
-      for(let i=0;i<pages.length;i++){
-        const page=pages[i],dataUrl=await blobToDataUrl(page.imageBlob);
-        const number=page.printedPage||String(i+1);
-        items.push('<section class="scan-page" aria-label="Página original '+escapeHtml(number)+'"><img src="'+dataUrl+'" alt="Digitalização original da página '+escapeHtml(number)+'. '+escapeHtml(String(page.text||'').slice(0,400))+'"/></section>');
-      }
-      const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escapeHtml(project.title)+' — fac-símile</title><style>'+
-        '@page{size:A5 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}'+
-        '.scan-page{width:148mm;height:210mm;margin:0;padding:4mm;display:flex;align-items:center;justify-content:center;overflow:hidden;break-after:page;page-break-after:always;background:#fff}'+
-        '.scan-page:last-child{break-after:auto;page-break-after:auto}.scan-page img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;object-position:center}'+
-        '@media screen{body{background:#e8e8e8}.scan-page{margin:10px auto;box-shadow:0 2px 9px rgba(0,0,0,.18)}}'+
-        '</style></head><body>'+items.join('')+'<script>window.addEventListener("load",async()=>{await Promise.all([...document.images].map(img=>img.decode().catch(()=>{})));setTimeout(()=>window.print(),500);});</script></body></html>';
-      const printWindow=window.open('','_blank');
-      if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF fac-símile.');
-      printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
-    }catch(error){showMessage('Falha ao preparar PDF fac-símile',error.message||String(error));}
-    finally{setBusy(false);}
-  }
-
   function downloadBlob(blob,filename){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   function slug(text){return (text||'livro').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'livro';}
-  function exportPdf() {
-    const bookProject = state.activeProject;
-    if(!bookProject?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const {groups}=buildBookHtml(bookProject);
-    const esc=escapeHtml;
-    const chapters=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(bookProject.title)}</title><style>
-      @page{size:A5 portrait;margin:18mm 14mm 18mm}
-      *{box-sizing:border-box}
-      html,body{margin:0;padding:0}
-      body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}
-      .book-cover{min-height:174mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page;page-break-after:always;padding:0 4mm}
-      .book-title{font-size:24pt;line-height:1.25;margin:0 0 12mm;font-weight:700}
-      .book-author{font-size:12pt;margin:0;text-indent:0;text-align:center}
-      .chapter{break-before:auto;page-break-before:auto}
-      .chapter+.chapter{break-before:page;page-break-before:always}
-      .chapter h1{font-size:18pt;line-height:1.25;text-align:center;margin:0 0 10mm;break-after:avoid-page;page-break-after:avoid}
-      p{font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.55;text-align:justify;text-indent:1.2cm;margin:0 0 .7em;orphans:3;widows:3;hyphens:auto}
-      @media screen{body{max-width:180mm;margin:18px auto;padding:18px;background:#fff}.book-cover{min-height:220mm;border-bottom:1px solid #ddd}.chapter{margin:0 auto 18mm}}
-    </style></head><body><header class="book-cover"><h1 class="book-title">${esc(bookProject.title)}</h1>${bookProject.author?`<p class="book-author">${esc(bookProject.author)}</p>`:''}</header>${chapters}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),900));</script></body></html>`;
-    const printWindow=window.open('','_blank');
-    if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
-    printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
+  async function exportPdf() {
+    const project=state.activeProject;
+    if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
+    const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão e não serão inseridas como imagem. Preparar o PDF mesmo assim?'))return;
+    if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
+    setBusy(true);
+    try{
+      const built=buildBookHtml(project),esc=escapeHtml,chapters=[];
+      let graphicCount=0;
+      for(let g=0;g<built.groups.length;g++){
+        const group=built.groups[g],parts=[];
+        for(let p=0;p<group.pages.length;p++){
+          const page=group.pages[p],blocks=pageExportBlocks(page);
+          for(let b=0;b<blocks.length;b++){
+            const block=blocks[b];
+            if(block.type==='text')parts.push('<p>'+esc(block.text)+'</p>');
+            else if(block.type==='heading')parts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+            else if(block.type==='graphic'){
+              const crop=await cropVisualRegionBlob(page,block.region),dataUrl=await blobToDataUrl(crop);
+              parts.push('<figure class="edition-graphic"><img src="'+dataUrl+'" alt="'+esc(block.region.label||'Elemento gráfico da edição')+'"/></figure>');graphicCount++;
+            }
+          }
+        }
+        chapters.push('<section class="chapter"><h1>'+esc(group.title)+'</h1>'+parts.join('')+'</section>');
+      }
+      const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(project.title)+'</title><style>'+
+        '@page{size:A5 portrait;margin:18mm 14mm 18mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}'+
+        '.book-cover{min-height:174mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page;page-break-after:always;padding:0 4mm}.book-title{font-size:24pt;line-height:1.25;margin:0 0 12mm;font-weight:700}.book-author{font-size:12pt;margin:0;text-indent:0;text-align:center}'+
+        '.chapter{break-before:auto;page-break-before:auto}.chapter+.chapter{break-before:page;page-break-before:always}.chapter h1{font-size:18pt;line-height:1.25;text-align:center;margin:0 0 10mm;break-after:avoid-page;page-break-after:avoid}'+
+        'h2.edition-heading{font-size:15pt;text-align:center;line-height:1.25;margin:1.6em 0 1em;break-after:avoid}p{font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.55;text-align:justify;text-indent:1.2cm;margin:0 0 .7em;orphans:3;widows:3;hyphens:auto}'+
+        '.edition-graphic{margin:1.1em auto;text-align:center;break-inside:avoid;page-break-inside:avoid}.edition-graphic img{display:block;max-width:76%;max-height:85mm;width:auto;height:auto;object-fit:contain;margin:0 auto}'+
+        '@media screen{body{max-width:180mm;margin:18px auto;padding:18px;background:#fff}.book-cover{min-height:220mm;border-bottom:1px solid #ddd}.chapter{margin:0 auto 18mm}}'+
+        '</style></head><body><header class="book-cover"><h1 class="book-title">'+esc(project.title)+'</h1>'+(project.author?'<p class="book-author">'+esc(project.author)+'</p>':'')+'</header>'+chapters.join('')+'<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),900));</script></body></html>';
+      const printWindow=window.open('','_blank');
+      if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
+      printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
+    }catch(error){showMessage('Falha ao preparar PDF',error.message||String(error));}
+    finally{setBusy(false);}
   }
   async function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});}
   async function dataUrlToBlob(data){const response=await fetch(data);return response.blob();}
@@ -851,8 +1064,8 @@
     $('pageTextInput').addEventListener('input',()=>{$('wordCount').textContent=`${words($('pageTextInput').value)} palavras`;});
     $('spellcheckButton').addEventListener('click',runSpellingReview);
     $('spellcheckPanel').addEventListener('click',event=>{handleSpellcheckAction(event).catch(error=>showMessage('Não foi possível aplicar a sugestão',error.message||String(error)));});
-    $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);
-    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);$('exportHybridEpubButton').addEventListener('click',exportHybridEpub);$('exportFacsimilePdfButton').addEventListener('click',exportFacsimilePdf);
+    $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);$('detectVisualRegionsButton').addEventListener('click',analyzeSelectedPageVisuals);$('detectAllVisualRegionsButton').addEventListener('click',analyzeAllProjectVisuals);
+    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);
     $('backupButton').addEventListener('click',exportBackup);$('restoreInput').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{await restoreBackup(file);}catch(error){showMessage('Falha ao restaurar backup',error.message||String(error));}});
     $('deleteProjectButton').addEventListener('click',deleteCurrentProject);
     $('closeMessageButton').addEventListener('click',()=>$('messageDialog').close());$('confirmMessageButton').addEventListener('click',()=>$('messageDialog').close());
