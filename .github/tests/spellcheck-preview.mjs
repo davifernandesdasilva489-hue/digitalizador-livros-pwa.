@@ -239,7 +239,7 @@ try {
   if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
   }
-  if (/Captura\\s+\\d|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
+  if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
     throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
   }
   console.log('PASS: EPUB gerado no navegador contém capítulos e texto contínuo, sem marcadores de captura.');
@@ -251,10 +251,10 @@ try {
   await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'));
   const pdfHtml = await pdfPopup.content();
   if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
-  if (/Captura\\s+\\d|class=[\"']folio[\"']|source-page|page-break-after\\s*:\\s*always|break-after\\s*:\\s*page/i.test(pdfHtml)) {
+  if (/Captura[ ]+[0-9]|class=[\"']folio[\"']|source-page|page-break-after[ ]*:[ ]*always|break-after[ ]*:[ ]*page/i.test(pdfHtml)) {
     throw new Error('O documento preparado para PDF contém fólios ou quebras artificiais entre fotos.');
   }
-  if ((pdfHtml.match(/<p(?:\\s|>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
+  if ((pdfHtml.match(/<p(?: |>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
   await pdfPopup.close();
   console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
