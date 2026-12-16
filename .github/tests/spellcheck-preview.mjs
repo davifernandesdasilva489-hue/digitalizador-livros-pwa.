@@ -47,7 +47,6 @@ try {
   await page.locator('#newProjectButton').click();
   await page.locator('#newTitleInput').fill('TESTE AUTOMATIZADO VERO');
   await page.locator('#newProjectForm button[type="submit"]').click();
-  await page.locator('#pageEditor').waitFor({ state: 'visible' });
 
   const imageBase64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -61,6 +60,7 @@ try {
     mimeType: 'image/png',
     buffer: Buffer.from(imageBase64, 'base64')
   });
+  await page.locator('#pageEditor').waitFor({ state: 'visible' });
   await page.locator('#pageTextInput').waitFor({ state: 'visible' });
 
   const textInput = page.locator('#pageTextInput');
