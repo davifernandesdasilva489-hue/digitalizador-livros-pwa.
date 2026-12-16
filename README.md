@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.12
+# Digitalizador de Livros — beta 0.4.13
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +34,15 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Segmentação de elementos gráficos — versão 0.4.13
+
+- A análise visual usa contraste local na imagem original e exclui, de forma conservadora, as linhas de texto que o OCR reconheceu com confiança suficiente.
+- A detecção gera regiões candidatas para ilustrações, logotipos/títulos gráficos, vinhetas e ornamentos. Cada recorte pode ser conferido, reclassificado ou retirado da exportação.
+- Os recortes aprovados são extraídos da fotografia original e intercalados com os parágrafos pela coordenada vertical, tanto no EPUB quanto no PDF.
+- O EPUB e o PDF principais agora são editoriais: texto refluível mais imagens recortadas. As opções anteriores de anexar a página inteira em cada folha foram removidas da interface.
+- A segmentação é heurística e não substitui revisão humana. Algumas páginas complexas podem exigir ajuste manual; a imagem original e a transcrição nunca são alteradas.
+- O processamento visual é local no navegador. As regiões salvas são apenas coordenadas, tipo e estado de revisão; não duplicam as fotografias no IndexedDB.
 
 ## Preservação de elementos visuais da edição — versão 0.4.12
 
