@@ -55,12 +55,22 @@ try {
   await page.locator('#newProjectForm button[type="submit"]').click();
   await page.waitForFunction(() => document.querySelector('#workspaceTitle')?.textContent === 'TESTE DE COMPATIBILIDADE', null, { timeout: 15000 });
 
-  // Usa uma imagem PNG fixture mínima e determinística; uma captura de tela
-  // de viewport inteira adicionava variáveis desnecessárias no WebKit.
-  const png = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/k2cAAAAASUVORK5CYII=',
-    'base64'
-  );
+  // Gera um PNG válido com o próprio motor gráfico do navegador.
+  // Um PNG de 1x1 byte-baseado é pequeno, mas pode disparar diferenças
+  // de persistência de Blob/File entre implementações WebKit.
+  const pngDataUrl = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = '#111';
+    context.font = '24px sans-serif';
+    context.fillText('Teste de armazenamento local', 12, 48);
+    return canvas.toDataURL('image/png');
+  });
+  const png = Buffer.from(pngDataUrl.split(',')[1], 'base64');
   await page.evaluate(() => {
     const input = document.querySelector('#photoInput');
     window.__photoChangeSnapshot = null;
