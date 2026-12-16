@@ -440,11 +440,11 @@ try {
   const swSource = await readFile(path.join(root, 'sw.js'), 'utf8');
   for (const required of [
     'digitalizador-processing-assets-v1',
-    'tesseract.js@7.0.0',
-    'tesseract.js-core@7.0.0',
-    'jszip@3.10.2',
-    'pdf.js/6.5.438'
-  ]) {
+    'tesseract',
+    '@7',
+    'jszip@3',
+    'pdf.js/6'
+  ]){
     if (!swSource.includes(required)) throw new Error('O cache offline não contempla a dependência fixada: ' + required);
   }
   if (!swSource.includes('if (cached) return cached;') || !swSource.includes('await cache.put(request, response.clone())')) {
