@@ -101,6 +101,7 @@
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
               <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">Caixas baseadas nas coordenadas do Tesseract. Não identificam imagens, títulos, legendas ou funções editoriais.</p></div>
+              <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Original da edição preservado</strong><p id="visualPreservationStatus"></p></div></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="autoCheckPanel" class="auto-check-panel hidden" aria-live="polite"><strong>Conferência automática</strong><p id="autoCheckStatus"></p><ul id="autoCheckIssues"></ul><small>O sistema verifica dados e sinais de possível problema. A conferência automática não substitui a comparação visual com a fotografia.</small></div>
@@ -141,8 +142,8 @@
               <button id="sortPagesButton" class="button button-outline button-wide" type="button">Organizar automaticamente</button>
             </article>
             <article class="tool-card">
-              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Gera um EPUB refluível ou abre a versão pronta para salvar como PDF.</p>
-              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">Baixar EPUB</button><button id="exportPdfButton" class="button button-outline" type="button">Salvar PDF</button></div>
+              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Escolha texto refluível ou versões que preservam as páginas originais, com ilustrações, logotipos, vinhetas e diagramação.</p>
+              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">EPUB refluível</button><button id="exportPdfButton" class="button button-outline" type="button">PDF de texto</button><button id="exportHybridEpubButton" class="button button-secondary" type="button">EPUB híbrido</button><button id="exportFacsimilePdfButton" class="button button-outline" type="button">PDF fac-símile</button></div>
             </article>
           </div>
           <div class="workspace-footer-actions"><button id="backupButton" class="text-button" type="button">Baixar backup do projeto</button><label for="restoreInput" class="text-button">Restaurar backup</label><input id="restoreInput" type="file" accept="application/json,.json" class="visually-hidden"><button id="deleteProjectButton" class="text-button danger-text" type="button">Excluir projeto inteiro</button></div>
@@ -150,7 +151,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.11</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.12</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">

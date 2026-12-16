@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.11
+# Digitalizador de Livros — beta 0.4.12
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +34,17 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Preservação de elementos visuais da edição — versão 0.4.12
+
+- O OCR continua responsável pela camada de texto; a fotografia original permanece guardada separadamente no IndexedDB.
+- Depois do OCR, a página recebe uma classificação conservadora: texto com imagem original disponível, ou página visual sem texto legível encontrado. Isso não é uma classificação semântica de ilustrações.
+- **EPUB híbrido:** inclui o texto refluível e incorpora as imagens originais. Páginas sem texto reconhecido mostram a imagem integral; páginas com texto têm um link para abrir a digitalização original.
+- **PDF fac-símile:** reproduz uma imagem original por página, preservando logotipos, vinhetas, ilustrações, ornamentos, números e composição visual.
+- O EPUB híbrido pode ficar significativamente maior porque inclui as fotografias de todas as páginas.
+- Os exportadores refluíveis de EPUB e PDF continuam disponíveis e não foram alterados.
+
+**Limitação conhecida:** nesta versão preservamos a página original integralmente; ainda não recortamos e classificamos automaticamente cada vinheta, logotipo ou ilustração como um objeto independente. Essa etapa exigirá segmentação visual e revisão das regiões detectadas, sem substituir ou alterar a imagem original.
 
 ## Correção da diagramação PDF — versão 0.4.11
 
