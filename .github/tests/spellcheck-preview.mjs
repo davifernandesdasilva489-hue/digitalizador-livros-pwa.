@@ -239,6 +239,7 @@ try {
 
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
   await page.locator('#visualRegionPanel').waitFor({state:'visible'});
+  await page.locator('#visualRegionList canvas.visual-region-thumb').first().waitFor({state:'visible',timeout:15000});
   const thumbCount=await page.locator('#visualRegionList canvas.visual-region-thumb').count();
   if(thumbCount<1)throw new Error('As sugestões não exibiram miniaturas reais dos recortes.');
   const firstRegionButton=page.locator('#visualRegionList [data-region-edit]').first();
