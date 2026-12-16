@@ -798,7 +798,7 @@
       return !suppressors.some(region=>{
         if(block.bbox&&boxOverlapRatio(block.bbox,region.bbox)>.45)return true;
         const blockText=comparableParagraphText(block.text),regionText=comparableParagraphText(region.text||'');
-        return !!(blockText&&regionText&&(blockText===regionText||regionText.includes(blockText)||blockText.includes(regionText)));
+        return !!(blockText&&regionText&&blockText===regionText);
       });
     });
     return filtered.sort((a,b)=>a.y-b.y||(a.type==='graphic'?-1:1));
