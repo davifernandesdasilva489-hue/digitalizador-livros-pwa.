@@ -531,6 +531,7 @@
     return {pages,groups};
   }
   async function exportEpub() {
+    const project = state.activeProject;
     if (!state.activeProject?.pages.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
     try { await ensureJSZip(); } catch (error) { return showMessage('Biblioteca EPUB indisponível',error.message||String(error)); }
     const empty=state.activeProject.pages.filter(p=>!p.text.trim()).length;
