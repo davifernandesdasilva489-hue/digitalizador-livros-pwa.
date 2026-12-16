@@ -8,7 +8,7 @@
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
   const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -73,28 +73,52 @@
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'id'}); if (!db.objectStoreNames.contains(RESOURCE_STORE)) db.createObjectStore(RESOURCE_STORE, {keyPath:'id'}); };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
   }
   function dbRequest(mode, operation) {
     return new Promise((resolve, reject) => {
       const tx = state.db.transaction(STORE, mode);
-      const store = tx.objectStore(STORE);
-      const req = operation(store);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      const req = operation(tx.objectStore(STORE));
+      let result;
+      req.onsuccess = () => { result = req.result; };
+      req.onerror = () => reject(req.error || new Error('Falha ao acessar os projetos locais.'));
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || req.error || new Error('Falha na transação de projetos.'));
+      tx.onabort = () => reject(tx.error || req.error || new Error('A gravação do projeto foi interrompida.'));
     });
   }
   function resourceRequest(mode, operation) {
     return new Promise((resolve, reject) => {
       const tx = state.db.transaction(RESOURCE_STORE, mode);
-      const store = tx.objectStore(RESOURCE_STORE);
-      const req = operation(store);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      tx.onerror = () => reject(tx.error);
+      const req = operation(tx.objectStore(RESOURCE_STORE));
+      let result;
+      req.onsuccess = () => { result = req.result; };
+      req.onerror = () => reject(req.error || new Error('Falha ao acessar os recursos locais.'));
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || req.error || new Error('Falha na transação de recursos.'));
+      tx.onabort = () => reject(tx.error || req.error || new Error('A gravação do recurso foi interrompida.'));
     });
+  }
+  async function warnIfStorageNearLimit() {
+    if (!navigator.storage?.estimate) return;
+    try {
+      const estimate = await navigator.storage.estimate();
+      if (!Number.isFinite(estimate.usage) || !Number.isFinite(estimate.quota) || estimate.quota <= 0) return;
+      const ratio = estimate.usage / estimate.quota;
+      if (ratio >= 0.85) {
+        const percent = Math.round(ratio * 100);
+        showMessage(
+          'Armazenamento quase cheio',
+          `O navegador estima que este aplicativo está usando cerca de ${percent}% do espaço disponível. Baixe um backup do projeto e guarde-o fora deste aparelho antes de continuar.`
+        );
+      }
+    } catch (_) { /* A estimativa de armazenamento não está disponível neste navegador. */ }
   }
   async function allProjects() { return (await dbRequest('readonly', store => store.getAll())).sort((a,b) => b.updatedAt - a.updatedAt); }
   async function saveProject(project = state.activeProject) {
@@ -385,7 +409,7 @@
     if (!accepted.length) return showMessage('Nenhuma imagem encontrada','Escolha arquivos JPG, PNG, WebP ou outra imagem compatível com o navegador.');
     let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
     accepted.forEach(file => state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob:file,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'}));
-    await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`);
+    await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`); await warnIfStorageNearLimit();
   }
   async function importPdfRange(file,start,end) {
     if (!state.activeProject) return;
@@ -405,7 +429,7 @@
         state.activeProject.pages.push({id:makeId(),order:order++,filename:`${file.name} · página ${n}`,imageBlob:blob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente',sourcePdfPage:n});
         page.cleanup(); canvas.width=1; canvas.height=1;
       }
-      await saveProject(); state.selectedPageId = state.activeProject.pages.at(-1)?.id || null; renderPageList(); renderEditor(); showToast(`${to-from+1} página(s) importada(s) do PDF.`);
+      await saveProject(); state.selectedPageId = state.activeProject.pages.at(-1)?.id || null; renderPageList(); renderEditor(); showToast(`${to-from+1} página(s) importada(s) do PDF.`); await warnIfStorageNearLimit();
     } finally { setBusy(false); $('ocrProgressWrap').classList.add('hidden'); }
   }
   function setBusy(value) {
@@ -619,6 +643,7 @@
     $('projectMenuButton').addEventListener('click',()=>showMessage('Opções do projeto','Você pode baixar um backup para transferir o livro a outro navegador ou excluir o projeto pelo botão no final da tela.'));
     window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();state.installPrompt=event;$('installButton').classList.remove('hidden');});
     $('installButton').addEventListener('click',async()=>{if(!state.installPrompt){showMessage('Instalar no Android','No Chrome, abra o menu ⋮ e escolha “Instalar aplicativo” ou “Adicionar à tela inicial”.');return;}state.installPrompt.prompt();await state.installPrompt.userChoice;state.installPrompt=null;$('installButton').classList.add('hidden');});
+    $('reloadAppButton').addEventListener('click',()=>window.location.reload());
     window.addEventListener('appinstalled',()=>showToast('Digitalizador instalado no aparelho.'));
   }
 
@@ -626,7 +651,17 @@
     bindEvents();
     try{state.db=await openDb();state.projects=await allProjects();renderHome();$('newProjectButton').disabled=false;$('emptyCreateButton').disabled=false;}
     catch(error){showMessage('Armazenamento indisponível','Este navegador não liberou o armazenamento local. Abra o aplicativo no Chrome atualizado e tente novamente.');}
-    if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
+    if ('serviceWorker' in navigator) {
+      const alreadyControlled = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!alreadyControlled || state.updateNoticeShown) return;
+        state.updateNoticeShown = true;
+        $('reloadAppButton').classList.remove('hidden');
+        showToast('Nova versão disponível. Toque em “Atualizar aplicativo” para recarregar.');
+      });
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   }
   window.addEventListener('DOMContentLoaded',init);
 })();
