@@ -443,7 +443,7 @@ try {
     'tesseract',
     '@7',
     'jszip@3',
-    'pdf.js/6'
+    'pdf'
   ]){
     if (!swSource.includes(required)) throw new Error('O cache offline não contempla a dependência fixada: ' + required);
   }
