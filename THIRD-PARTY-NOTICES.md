@@ -18,3 +18,18 @@
 - Os arquivos do dicionário não são copiados para este repositório: são baixados do commit fixado do projeto LibreOffice e armazenados no IndexedDB do navegador para reutilização local.
 
 Os arquivos externos são usados sem modificação. O Digitalizador apresenta sugestões de ortografia; não substitui automaticamente o texto reconhecido.
+
+## PDF.js
+
+- Projeto: https://github.com/mozilla/pdf.js
+- Versão usada: 6.5.438
+- Licença: Apache-2.0
+- Carregamento: distribuição ESM `pdf.min.mjs` e worker correspondente via cdnjs; a versão está fixada no URL.
+- Segurança: a aplicação define `isEvalSupported:false` ao abrir documentos, desativando a avaliação dinâmica de código do PDF.
+
+## JSZip
+
+- Projeto: https://github.com/Stuk/jszip
+- Versão usada: 3.10.2
+- Licença: MIT
+- Carregamento: bundle minificado via jsDelivr, com versão fixada no URL.
