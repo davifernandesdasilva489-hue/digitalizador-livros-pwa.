@@ -41,7 +41,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 - A detecção gera regiões candidatas para ilustrações, logotipos/títulos gráficos, vinhetas e ornamentos. Cada recorte pode ser conferido, reclassificado ou retirado da exportação.
 - Os recortes aprovados são extraídos da fotografia original e intercalados com os parágrafos pela coordenada vertical, tanto no EPUB quanto no PDF.
 - O EPUB e o PDF principais agora são editoriais: texto refluível mais imagens recortadas. As opções anteriores de anexar a página inteira em cada folha foram removidas da interface.
-- A segmentação é heurística e não substitui revisão humana. Algumas páginas complexas podem exigir ajuste manual; a imagem original e a transcrição nunca são alteradas.
+- A segmentação é heurística e não substitui revisão humana. A revisão das miniaturas é especialmente importante em páginas com logotipos estilizados, papel escuro, fotografias com sombra ou ornamentos próximos ao texto. Algumas páginas complexas podem exigir ajuste manual; a imagem original e a transcrição nunca são alteradas.
 - O processamento visual é local no navegador. As regiões salvas são apenas coordenadas, tipo e estado de revisão; não duplicam as fotografias no IndexedDB.
 
 ## Preservação de elementos visuais da edição — versão 0.4.12
