@@ -109,7 +109,7 @@ try {
   await page.locator('.project-card').filter({ hasText: 'TESTE DE COMPATIBILIDADE' }).click();
   await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
   const persisted = await page.evaluate(async () => {
-    const request = indexedDB.open('digitalizador-livros-local', 4);
+    const request = indexedDB.open('digitalizador-livros-local', 5);
     const db = await new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
