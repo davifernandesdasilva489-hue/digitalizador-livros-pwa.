@@ -65,7 +65,7 @@ try {
         const db = opening.result;
         if (!db.objectStoreNames.contains('resources')) {
           db.close();
-          reject(new Error('O object store separado de recursos não foi criado.'));
+          reject(new Error(`O object store separado de recursos não foi criado. Diagnóstico: DB_VERSION=${db.version}; stores=[${Array.from(db.objectStoreNames).join(', ')}]; databases=${JSON.stringify(await indexedDB.databases().catch(error => ({error: error.message})))}`));
           return;
         }
         const tx = db.transaction('projects', 'readwrite');
