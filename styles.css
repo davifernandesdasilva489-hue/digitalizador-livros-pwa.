@@ -4,3 +4,22 @@
 .spellcheck-panel{margin-top:12px;padding:12px;border:1px solid rgba(87,190,183,.22);background:rgba(40,129,123,.07);border-radius:10px}.spellcheck-title{display:block;font-size:11px;color:#9fe3d9}.spellcheck-status{font-size:10px;line-height:1.6;color:var(--muted);margin:6px 0 0}.spellcheck-results{list-style:none;margin:9px 0 0;padding:0;display:grid;gap:7px}.spellcheck-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.spellcheck-word{display:flex;flex-direction:column;gap:3px;min-width:90px}.spellcheck-word strong{font-size:11px;color:#f0c67a}.spellcheck-word small{font-size:9px;color:var(--muted-2)}.spellcheck-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}.spellcheck-suggestion{border:1px solid rgba(124,131,255,.27);border-radius:7px;background:rgba(124,131,255,.13);color:#d0d2ff;font-size:10px;padding:6px 8px;cursor:pointer}.spellcheck-ignore{border:0;background:transparent;color:var(--muted-2);font-size:9px;padding:5px;cursor:pointer}.spellcheck-suggestion:hover,.spellcheck-ignore:hover{filter:brightness(1.2)}@media(max-width:640px){.spellcheck-item{align-items:flex-start;flex-direction:column}.spellcheck-actions{justify-content:flex-start}}
 
 .ocr-quality-panel{margin-top:12px;padding:12px;border:1px solid rgba(236,184,104,.24);background:rgba(176,122,47,.08);border-radius:10px}.ocr-quality-title{display:block;font-size:11px;color:#f0c67a}.ocr-quality-status{font-size:10px;line-height:1.6;color:var(--muted);margin:6px 0}.ocr-low-confidence-words{margin:6px 0 0;padding-left:18px;color:#e8d5b6;font-size:10px;line-height:1.7}.ocr-low-confidence-words:empty{display:none}
+
+.visual-region-panel{margin-top:10px;padding:13px;border:1px solid rgba(243,154,85,.24);border-radius:11px;background:rgba(111,67,37,.11)}
+.visual-region-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.visual-region-heading strong{display:block;font-size:11px;color:#f1bd91}
+.visual-region-heading p{font-size:10px;line-height:1.55;color:var(--muted);margin:5px 0 0}
+.visual-region-heading .button{flex:none;white-space:nowrap}
+.visual-region-list{display:grid;gap:8px;margin-top:10px}
+.visual-region-row{display:flex;align-items:center;gap:11px;padding:8px;border:1px solid var(--line);border-radius:9px;background:rgba(5,10,20,.24)}
+.visual-region-thumb{width:90px;height:68px;flex:none;object-fit:contain;border-radius:6px;background:#20283a;border:1px solid rgba(255,255,255,.08)}
+.visual-region-details{flex:1;min-width:0}
+.visual-region-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.visual-region-top strong{font-size:10px;color:#f1f3fb}
+.visual-region-top small,.visual-region-details>small{font-size:9px;color:var(--muted-2)}
+.visual-region-details>small{display:block;margin-top:4px}
+.visual-region-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px}
+.visual-region-keep{display:flex;align-items:center;gap:5px;color:#c4d0e5;font-size:9px}
+.visual-region-keep input{accent-color:var(--green)}
+.visual-region-controls select{max-width:100%;background:#0b1323;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 7px;font-size:9px}
+@media(max-width:640px){.visual-region-heading{align-items:flex-start;flex-direction:column}.visual-region-heading .button{width:100%}.visual-region-thumb{width:76px;height:62px}.visual-region-row{align-items:flex-start}.visual-region-controls{align-items:flex-start;flex-direction:column;gap:6px}}
