@@ -247,9 +247,16 @@ try {
   await firstRegionButton.click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
   if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
-  const originalX0=Number(await page.locator('#visualRegionX0').inputValue());
-  await page.locator('#visualRegionX0').fill(String(originalX0+5));
-  await page.locator('#visualRegionX0').dispatchEvent('change');
+  const visualRegionBefore=visualOnly.regions.find(region=>region.id===adjustedRegionId);
+  const editorCanvasBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
+  if(!visualRegionBefore||!editorCanvasBox)throw new Error('Não foi possível localizar a borda do recorte para ajuste por arraste.');
+  const sourceImageWidth=1800,sourceImageHeight=1200;
+  const rightEdgeX=editorCanvasBox.x+visualRegionBefore.bbox.x1/sourceImageWidth*editorCanvasBox.width;
+  const middleY=editorCanvasBox.y+(visualRegionBefore.bbox.y0+visualRegionBefore.bbox.y1)/2/sourceImageHeight*editorCanvasBox.height;
+  await page.mouse.move(rightEdgeX,middleY);
+  await page.mouse.down();
+  await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
+  await page.mouse.up();
   await page.locator('#saveVisualRegionButton').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
   const adjustedRegion=await page.evaluate(async id=>{
@@ -257,8 +264,8 @@ try {
     const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
     db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='pagina-visual-sem-texto');return page.visualRegions.find(x=>x.id===id);
   },adjustedRegionId);
-  if(!adjustedRegion||Math.round(adjustedRegion.bbox.x0)!==originalX0+5||adjustedRegion.kind!=='review')throw new Error('O ajuste manual das bordas não foi salvo como pendente de nova revisão: '+JSON.stringify(adjustedRegion));
-  console.log('PASS: miniatura ampliada e ajuste numérico do limite do recorte foram salvos.');
+  if(!adjustedRegion||adjustedRegion.bbox.x1>=visualRegionBefore.bbox.x1-10||adjustedRegion.kind!=='review')throw new Error('O arraste da borda não alterou e salvou o recorte como pendente de nova revisão: '+JSON.stringify({before:visualRegionBefore,after:adjustedRegion}));
+  console.log('PASS: miniatura ampliada, alça de redimensionamento e persistência dos novos limites.');
 
   await page.locator('#visualRegionList [data-add-visual-region]').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
