@@ -68,7 +68,7 @@ try {
   await page.locator('#newTitleInput').waitFor({ state: 'visible', timeout: 10000 });
   await page.locator('#newTitleInput').fill('TESTE AUTOMATIZADO VERO');
   await page.locator('#newProjectForm button[type="submit"]').click();
-  await page.locator('#pageEditor').waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('#workspaceView').waitFor({ state: 'visible', timeout: 20000 });
 
   // Cria uma página de teste diretamente no IndexedDB, sem OCR nem arquivo real.
   // Assim, o teste fica focado no corretor ortográfico e não na rotina de upload de imagens.
