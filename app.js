@@ -719,6 +719,8 @@
         const viewerXhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="pt-BR" xml:lang="pt-BR"><head><title>Página original '+escapeHtml(pageNumber)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><figure class="visual-page"><img src="'+href+'" alt="Digitalização original da página '+escapeHtml(pageNumber)+', preservada integralmente."/><figcaption>Página original da edição.</figcaption></figure></body></html>';
         oebps.file(viewerHref,viewerXhtml);
         manifest.push('<item id="'+viewerId+'" href="'+viewerHref+'" media-type="application/xhtml+xml"/>');
+        // XHTML aberto por link interno precisa constar na spine; linear=no mantém fora da leitura sequencial.
+        spine.push('<itemref idref="'+viewerId+'" linear="no"/>');
         assetByPage.set(page.id,{href,viewerHref,viewerId,id,index:i+1});
       }
       oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}.source-page-link{text-indent:0;text-align:right;font-size:.82em;margin:.8em 0 1.2em;}.visual-page{margin:1em 0;text-align:center;break-inside:avoid;}.visual-page img{display:block;max-width:100%;max-height:92vh;height:auto;margin:0 auto;}.visual-page figcaption{font-size:.8em;text-align:center;margin:.5em 0;}');
