@@ -480,7 +480,7 @@ try {
   const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page'];
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
-  if (!epubSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))') || !pdfSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))')) throw new Error('Exportação não está usando o reconstrutor de parágrafos com fallback seguro.');
+  if (!epubSource.includes('editorialPageElements(page)') || !pdfSource.includes('editorialPageElements(page)')) throw new Error('Exportação não está intercalando texto e elementos gráficos pela posição vertical.');
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   if (!appSource.includes('async function detectEditorialVisualRegions') || !appSource.includes('function editorialPageElements') || !appSource.includes('async function cropEditorialRegion')) {
     throw new Error('A segmentação visual, a ordenação editorial ou o recorte dos elementos gráficos está ausente.');
