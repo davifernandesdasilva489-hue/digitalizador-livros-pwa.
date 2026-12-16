@@ -8,7 +8,7 @@
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
   const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [], visualEditor: null };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -304,11 +304,26 @@
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
   $('layoutLayerSelect').addEventListener('change',()=>renderPageLayout(selectedPage()));
+    $('visualRegionEditorCanvas').addEventListener('pointerdown',onVisualEditorPointerDown);
+  $('visualRegionEditorCanvas').addEventListener('pointermove',onVisualEditorPointerMove);
+  $('visualRegionEditorCanvas').addEventListener('pointerup',onVisualEditorPointerUp);
+  $('visualRegionEditorCanvas').addEventListener('pointercancel',onVisualEditorPointerUp);
+  ['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].forEach(id=>$(id).addEventListener('change',onVisualEditorCoordinateChange));
+  $('saveVisualRegionButton').addEventListener('click',saveVisualRegionEditor);
+  $('cancelVisualRegionEditorButton').addEventListener('click',closeVisualRegionEditor);
+  $('splitVisualVerticalButton').addEventListener('click',()=>splitVisualRegion('vertical'));
+  $('splitVisualHorizontalButton').addEventListener('click',()=>splitVisualRegion('horizontal'));
+$('visualRegionList').addEventListener('click',event=>{
+    if(event.target.closest('[data-add-visual-region]')){openVisualRegionEditor(selectedPage(),null).catch(error=>showMessage('Não foi possível abrir o editor',error.message||String(error)));return;}
+    const button=event.target.closest('[data-region-edit]');if(!button)return;
+    openVisualRegionEditor(selectedPage(),button.dataset.regionEdit).catch(error=>showMessage('Não foi possível abrir o recorte',error.message||String(error)));
+  });
   $('visualRegionList').addEventListener('change',async event=>{
     const select=event.target.closest('select[data-region-id]');if(!select)return;
     const page=selectedPage(),region=(page?.visualRegions||[]).find(item=>item.id===select.dataset.regionId);if(!region)return;
-    region.kind=select.value;await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
-    showToast('Tratamento do elemento visual salvo neste dispositivo.');
+    region.kind=select.value;if(select.value==='review')region.reviewedAt=null;else region.reviewedAt=Date.now();
+    await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
+    showToast(select.value==='review'?'Região marcada para revisão.':'Decisão do elemento visual salva.');
   });
 
 
@@ -688,7 +703,7 @@
       }).sort((a,b)=>(b.area||0)-(a.area||0)).slice(0,24).map((b,index)=>{
         const padX=Math.max(7,(b.x1-b.x0)*.035),padY=Math.max(7,(b.y1-b.y0)*.035);
         const bbox={x0:Math.max(0,(b.x0-padX)/scale),y0:Math.max(0,(b.y0-padY)/scale),x1:Math.min(originalWidth,(b.x1+padX)/scale),y1:Math.min(originalHeight,(b.y1+padY)/scale)};
-        return {id:'visual-'+Math.round(b.x0)+'-'+Math.round(b.y0)+'-'+index,source:'contrast-region',kind:'graphic',bbox,text:'',label:'Elemento gráfico detectado'};
+        return {id:'visual-'+Math.round(b.x0)+'-'+Math.round(b.y0)+'-'+index,source:'contrast-region',kind:'review',suggestedKind:'graphic',bbox,text:'',label:'Elemento gráfico sugerido — revisar',reviewedAt:null};
       });
 
       const paragraphs=(page.ocrLayout&&page.ocrLayout.paragraphs||[]).filter(p=>validRegionBox(p.bbox,originalWidth,originalHeight)&&String(p.text||'').trim());
@@ -703,7 +718,7 @@
         const text=String(p.text||'').trim(),box=p.bbox,center=(box.x0+box.x1)/2;
         const y=box.y0/originalHeight,wordCount=(text.match(/\S+/g)||[]).length;
         return y>=.14&&y<.42&&text.length<=75&&wordCount<=10&&(box.x1-box.x0)<originalWidth*.8&&Math.abs(center-originalWidth/2)<originalWidth*.28;
-      }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'heading',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Título ou subtítulo reconhecido'}));
+      }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'review',suggestedKind:'heading',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Possível título — revisar',reviewedAt:null}));
       const unique=[];
       regions.sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0).forEach(region=>{
         const duplicate=unique.some(existing=>boxOverlapRatio(existing.bbox,region.bbox)>.72&&existing.source===region.source);
@@ -716,34 +731,177 @@
     }finally{if(bitmap)bitmap.close();}
   }
 
-  function renderVisualRegionPanel(page){
+  function visualRegionNeedsReview(region){
+    return region.kind==='review'
+      ||(region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
+      ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt);
+  }
+  function normalizeLegacyVisualReview(page){
+    let changed=false;
+    (page.visualRegions||[]).forEach(region=>{
+      if((region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
+        ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt)){
+        region.kind='review';region.reviewedAt=null;changed=true;
+      }
+    });
+    if(changed)saveProject().catch(error=>console.warn('Não foi possível salvar a revisão pendente:',error));
+  }
+  async function renderVisualRegionPanel(page){
     const panel=$('visualRegionPanel'),list=$('visualRegionList'),summary=$('visualRegionSummary'),button=$('detectVisualRegionsButton');
     if(!page||!page.imageBlob){panel.classList.add('hidden');return;}
     panel.classList.remove('hidden');list.replaceChildren();button.disabled=!!state.busy;
-    const regions=page.visualRegions||[],approved=regions.filter(r=>r.kind==='graphic').length,review=regions.filter(r=>r.kind==='review').length;
+    normalizeLegacyVisualReview(page);
+    const regions=page.visualRegions||[],approved=regions.filter(r=>['graphic','heading','text','ignore'].includes(r.kind)&&!visualRegionNeedsReview(r)).length,review=regions.filter(visualRegionNeedsReview).length;
     summary.textContent=page.visualRegionAnalyzedAt
-      ? regions.length+' região(ões) sugeridas · '+approved+' como elemento gráfico · '+review+' aguardando sua decisão.'
-      : 'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
+      ?regions.length+' região(ões) sugeridas · '+approved+' decisão(ões) registradas · '+review+' aguardando revisão.'
+      :'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
     if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
+    const addButton=document.createElement('button');addButton.type='button';addButton.className='button button-secondary button-small visual-region-add';addButton.dataset.addVisualRegion='true';addButton.textContent='＋ Adicionar região que faltou';list.appendChild(addButton);
     if(!regions.length){
       const empty=document.createElement('p');empty.className='visual-region-empty';
-      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado fora das regiões de texto. Isso não significa que a página não tenha elementos visuais.':'Use “Detectar elementos” para procurar ilustrações, logotipos, vinhetas e ornamentos.';
+      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado. Você ainda pode desenhar uma região manualmente na imagem.':'Use “Detectar elementos” ou adicione uma região manualmente.';
       list.appendChild(empty);return;
     }
+    let bitmap=null;
+    try{bitmap=await createImageBitmap(page.imageBlob);}catch(error){console.warn('Prévia dos recortes indisponível:',error);}
+    if(selectedPage()?.id!==page.id){if(bitmap)bitmap.close();return;}
     regions.forEach((region,index)=>{
       const row=document.createElement('div');row.className='visual-region-item';
+      const previewButton=document.createElement('button');previewButton.type='button';previewButton.className='visual-region-preview';previewButton.dataset.regionEdit=region.id;previewButton.title='Ampliar e ajustar os limites deste recorte';
+      const thumb=document.createElement('canvas');thumb.width=168;thumb.height=112;thumb.className='visual-region-thumb';thumb.setAttribute('aria-label','Prévia ampliável do recorte '+(index+1));
+      const thumbCtx=thumb.getContext('2d');thumbCtx.fillStyle='#172238';thumbCtx.fillRect(0,0,thumb.width,thumb.height);
+      if(bitmap&&region.bbox){
+        const b=region.bbox,bw=Math.max(1,b.x1-b.x0),bh=Math.max(1,b.y1-b.y0),scale=Math.min((thumb.width-12)/bw,(thumb.height-12)/bh);
+        const dw=bw*scale,dh=bh*scale;
+        thumbCtx.drawImage(bitmap,b.x0,b.y0,bw,bh,(thumb.width-dw)/2,(thumb.height-dh)/2,dw,dh);
+      }
+      previewButton.appendChild(thumb);
       const copy=document.createElement('div');copy.className='visual-region-copy';
       const title=document.createElement('strong');title.textContent=region.label||('Região visual '+(index+1));
       const details=document.createElement('small');
-      details.textContent=region.source==='ocr-header'?'Texto localizado no cabeçalho; pode ser logotipo ou composição tipográfica.':region.source==='ocr-heading'?'Texto curto centralizado na parte superior; provável título.':'Área de alto contraste fora das caixas de texto reconhecidas.';
-      copy.append(title,details);
+      details.textContent=region.source==='ocr-header'?'Cabeçalho ou logotipo no topo; confirme os limites.':region.source==='ocr-heading'?'Texto curto que pode funcionar como título; confirme a classificação.':region.source==='manual'?'Região criada manualmente; escolha como deve entrar no livro.':region.source==='manual-split'?'Parte de uma região dividida manualmente; confira o recorte.':'Candidato detectado fora das caixas de texto. Amplie e confira antes de classificar.';
       const controls=document.createElement('div');controls.className='visual-region-controls';
       const select=document.createElement('select');select.dataset.regionId=region.id;select.setAttribute('aria-label','Como tratar esta região visual');
       [['graphic','Incorporar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
         const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];select.appendChild(option);
       });
-      controls.appendChild(select);row.append(copy,controls);list.appendChild(row);
+      const editButton=document.createElement('button');editButton.type='button';editButton.className='button button-outline button-small';editButton.dataset.regionEdit=region.id;editButton.textContent='Ampliar e ajustar';
+      controls.append(select,editButton);copy.append(title,details,controls);row.append(previewButton,copy);list.appendChild(row);
     });
+    if(bitmap)bitmap.close();
+  }
+  function drawVisualRegionEditor(){
+    const editor=state.visualEditor;if(!editor?.bitmap)return;
+    const canvas=$('visualRegionEditorCanvas'),ctx=canvas.getContext('2d'),bitmap=editor.bitmap;
+    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    if(editor.bbox){
+      const sx=canvas.width/bitmap.width,sy=canvas.height/bitmap.height,b=editor.bbox;
+      const x=b.x0*sx,y=b.y0*sy,w=(b.x1-b.x0)*sx,h=(b.y1-b.y0)*sy;
+      ctx.fillStyle='rgba(53,200,215,.13)';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#48dbe5';ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);
+      [[x,y],[x+w/2,y],[x+w,y],[x+w,y+h/2],[x+w,y+h],[x+w/2,y+h],[x,y+h],[x,y+h/2]].forEach(([hx,hy])=>{ctx.fillStyle='#fff';ctx.strokeStyle='#087f8d';ctx.lineWidth=2;ctx.beginPath();ctx.rect(hx-6,hy-6,12,12);ctx.fill();ctx.stroke();});
+      ['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].forEach((id,index)=>{if(document.activeElement!==$(id))$(id).value=Math.round([b.x0,b.y0,b.x1,b.y1][index]);});
+      const crop=$('visualRegionCropCanvas'),cropCtx=crop.getContext('2d');cropCtx.fillStyle='#172238';cropCtx.fillRect(0,0,crop.width,crop.height);
+      const bw=Math.max(1,b.x1-b.x0),bh=Math.max(1,b.y1-b.y0),scale=Math.min((crop.width-20)/bw,(crop.height-20)/bh),dw=bw*scale,dh=bh*scale;
+      cropCtx.drawImage(bitmap,b.x0,b.y0,bw,bh,(crop.width-dw)/2,(crop.height-dh)/2,dw,dh);
+      $('visualRegionCropStatus').textContent='Prévia ampliada · '+Math.round(bw)+' × '+Math.round(bh)+' px';
+      $('saveVisualRegionButton').disabled=bw<12||bh<12;
+    }else{
+      const crop=$('visualRegionCropCanvas');crop.getContext('2d').clearRect(0,0,crop.width,crop.height);
+      $('visualRegionCropStatus').textContent='Arraste sobre a imagem para desenhar o novo recorte.';
+      $('saveVisualRegionButton').disabled=true;
+      ['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].forEach(id=>$(id).value='');
+    }
+  }
+  async function openVisualRegionEditor(page,regionId){
+    if(!page?.imageBlob)return showMessage('Imagem indisponível','Esta página não tem uma fotografia original para ajustar.');
+    let bitmap;
+    try{bitmap=await createImageBitmap(page.imageBlob);}catch(error){return showMessage('Não foi possível abrir a imagem',error.message||String(error));}
+    const region=regionId?(page.visualRegions||[]).find(item=>item.id===regionId):null;
+    if(regionId&&!region){bitmap.close();return showMessage('Região não encontrada','A região foi alterada. Atualize a lista e tente novamente.');}
+    if(state.visualEditor?.bitmap)state.visualEditor.bitmap.close();
+    const canvas=$('visualRegionEditorCanvas'),scale=Math.min(1,1100/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    state.visualEditor={pageId:page.id,page,bitmap,regionId:region?.id||null,mode:region?'edit':'add',bbox:region?{...region.bbox}:null,drag:null};
+    $('visualRegionEditorTitle').textContent=region?'Ampliar e ajustar recorte':'Adicionar elemento gráfico';
+    $('visualRegionEditorHelp').textContent=region?'Arraste o interior para mover o recorte ou os pontos nas bordas para redimensioná-lo. A prévia ampliada mostra exatamente o que será recortado.':'Arraste sobre a fotografia para desenhar uma região em torno do elemento que faltou.';
+    $('visualRegionSplitActions').classList.toggle('hidden',!region);
+    $('visualRegionEditorDialog').showModal();drawVisualRegionEditor();
+  }
+  function visualEditorPoint(event){
+    const canvas=$('visualRegionEditorCanvas'),rect=canvas.getBoundingClientRect(),bitmap=state.visualEditor.bitmap;
+    return {x:(event.clientX-rect.left)*bitmap.width/rect.width,y:(event.clientY-rect.top)*bitmap.height/rect.height};
+  }
+  function visualEditorHandle(point,bbox){
+    const canvas=$('visualRegionEditorCanvas'),rect=canvas.getBoundingClientRect(),bitmap=state.visualEditor.bitmap;
+    const px=point.x*canvas.width/bitmap.width,py=point.y*canvas.height/bitmap.height,tol=17;
+    const x0=bbox.x0*canvas.width/bitmap.width,x1=bbox.x1*canvas.width/bitmap.width,y0=bbox.y0*canvas.height/bitmap.height,y1=bbox.y1*canvas.height/bitmap.height;
+    const nearL=Math.abs(px-x0)<=tol,nearR=Math.abs(px-x1)<=tol,nearT=Math.abs(py-y0)<=tol,nearB=Math.abs(py-y1)<=tol;
+    if(nearT&&nearL)return'nw';if(nearT&&nearR)return'ne';if(nearB&&nearL)return'sw';if(nearB&&nearR)return'se';
+    if(nearT&&px>x0&&px<x1)return'n';if(nearB&&px>x0&&px<x1)return's';
+    if(nearL&&py>y0&&py<y1)return'w';if(nearR&&py>y0&&py<y1)return'e';
+    if(px>=x0&&px<=x1&&py>=y0&&py<=y1)return'move';return null;
+  }
+  function onVisualEditorPointerDown(event){
+    const editor=state.visualEditor;if(!editor?.bitmap)return;const point=visualEditorPoint(event);
+    if(editor.mode==='add'){editor.drag={mode:'create',start:point};editor.bbox={x0:point.x,y0:point.y,x1:point.x,y1:point.y};}
+    else{const handle=visualEditorHandle(point,editor.bbox);if(!handle)return;editor.drag={mode:handle,start:point,original:{...editor.bbox}};}
+    $('visualRegionEditorCanvas').setPointerCapture(event.pointerId);event.preventDefault();drawVisualRegionEditor();
+  }
+  function onVisualEditorPointerMove(event){
+    const editor=state.visualEditor;if(!editor?.drag)return;const point=visualEditorPoint(event),drag=editor.drag,w=editor.bitmap.width,h=editor.bitmap.height,min=10;
+    if(drag.mode==='create')editor.bbox={x0:Math.max(0,Math.min(drag.start.x,point.x)),y0:Math.max(0,Math.min(drag.start.y,point.y)),x1:Math.min(w,Math.max(drag.start.x,point.x)),y1:Math.min(h,Math.max(drag.start.y,point.y))};
+    else if(drag.mode==='move'){const dx=point.x-drag.start.x,dy=point.y-drag.start.y,b=drag.original,bw=b.x1-b.x0,bh=b.y1-b.y0,x0=Math.max(0,Math.min(w-bw,b.x0+dx)),y0=Math.max(0,Math.min(h-bh,b.y0+dy));editor.bbox={x0,y0,x1:x0+bw,y1:y0+bh};}
+    else{
+      const b={...drag.original};
+      if(drag.mode.includes('w'))b.x0=Math.max(0,Math.min(b.x1-min,point.x));
+      if(drag.mode.includes('e'))b.x1=Math.min(w,Math.max(b.x0+min,point.x));
+      if(drag.mode.includes('n'))b.y0=Math.max(0,Math.min(b.y1-min,point.y));
+      if(drag.mode.includes('s'))b.y1=Math.min(h,Math.max(b.y0+min,point.y));
+      editor.bbox=b;
+    }
+    drawVisualRegionEditor();
+  }
+  function onVisualEditorPointerUp(){
+    const editor=state.visualEditor;if(!editor?.drag)return;editor.drag=null;
+    if(editor.mode==='add'&&editor.bbox&&(editor.bbox.x1-editor.bbox.x0<12||editor.bbox.y1-editor.bbox.y0<12))editor.bbox=null;
+    drawVisualRegionEditor();
+  }
+  function onVisualEditorCoordinateChange(){
+    const editor=state.visualEditor;if(!editor?.bitmap||!editor.bbox)return;
+    const values=['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].map(id=>Number($(id).value));
+    if(values.some(value=>!Number.isFinite(value)))return;
+    const [x0,y0,x1,y1]=values,w=editor.bitmap.width,h=editor.bitmap.height;
+    if(x0<0||y0<0||x1>w||y1>h||x1-x0<12||y1-y0<12){showToast('Coordenadas inválidas: mantenha o recorte dentro da imagem e com pelo menos 12 px.');drawVisualRegionEditor();return;}
+    editor.bbox={x0,y0,x1,y1};drawVisualRegionEditor();
+  }
+  function closeVisualRegionEditor(){
+    const editor=state.visualEditor;if(editor?.bitmap)editor.bitmap.close();state.visualEditor=null;
+    const dialog=$('visualRegionEditorDialog');if(dialog.open)dialog.close();
+  }
+  async function saveVisualRegionEditor(){
+    const editor=state.visualEditor;if(!editor?.bbox)return;const b=editor.bbox,w=editor.bitmap.width,h=editor.bitmap.height;
+    if(b.x0<0||b.y0<0||b.x1>w||b.y1>h||b.x1-b.x0<12||b.y1-b.y0<12)return showMessage('Recorte inválido','A região precisa ter pelo menos 12 × 12 pixels e permanecer dentro da fotografia.');
+    const page=editor.page;
+    if(editor.mode==='add'){
+      page.visualRegions=page.visualRegions||[];page.visualRegions.push({id:'manual-'+makeId(),source:'manual',kind:'review',bbox:{...b},text:'',label:'Região adicionada manualmente — revisar',reviewedAt:null});
+    }else{
+      const region=(page.visualRegions||[]).find(item=>item.id===editor.regionId);
+      if(!region)return showMessage('Região não encontrada','Atualize a lista e abra novamente o recorte.');
+      region.bbox={...b};region.kind='review';region.reviewedAt=null;region.label=(region.label||'Elemento visual')+' — ajuste manual; revisar';
+    }
+    page.visualRegionAnalyzedAt=page.visualRegionAnalyzedAt||Date.now();
+    closeVisualRegionEditor();await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Limites do recorte salvos. Classifique novamente antes de exportar.');
+  }
+  async function splitVisualRegion(axis){
+    const editor=state.visualEditor;if(!editor?.regionId||!editor?.bbox)return;const page=editor.page,old=(page.visualRegions||[]).find(item=>item.id===editor.regionId),b=editor.bbox;
+    if(!old)return;const width=b.x1-b.x0,height=b.y1-b.y0;
+    if((axis==='vertical'?width:height)<32)return showMessage('Região pequena demais','Amplie o recorte antes de dividi-lo em duas partes.');
+    let first,second;
+    if(axis==='vertical'){const mid=b.x0+width/2;first={x0:b.x0,y0:b.y0,x1:mid,y1:b.y1};second={x0:mid,y0:b.y0,x1:b.x1,y1:b.y1};}
+    else{const mid=b.y0+height/2;first={x0:b.x0,y0:b.y0,x1:b.x1,y1:mid};second={x0:b.x0,y0:mid,x1:b.x1,y1:b.y1};}
+    const makePart=(bbox,index)=>({id:'split-'+makeId(),source:'manual-split',kind:'review',bbox,text:'',label:'Parte '+index+' da região dividida — revisar',parentRegionId:old.id,reviewedAt:null});
+    const index=page.visualRegions.indexOf(old);page.visualRegions.splice(index,1,makePart(first,1),makePart(second,2));
+    closeVisualRegionEditor();await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Região dividida em duas partes. Revise a classificação de cada uma.');
   }
 
   async function analyzeSelectedPageVisuals(){
@@ -933,7 +1091,7 @@
     const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
     const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
-    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão. Elas não serão recortadas enquanto estiverem como “Deixar para revisar”. Exportar mesmo assim?'))return;
+    if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Abra cada recorte, confira a prévia e escolha imagem, título, texto ou ignorar antes de exportar.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
     setBusy(true);
     try{
@@ -988,7 +1146,7 @@
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
     const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
-    if(reviewCount&&!confirm(reviewCount+' região(ões) visual(is) aguardam sua decisão e não serão inseridas como imagem. Preparar o PDF mesmo assim?'))return;
+    if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Confira os recortes e classifique cada região antes de preparar o PDF.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
     setBusy(true);
     try{
