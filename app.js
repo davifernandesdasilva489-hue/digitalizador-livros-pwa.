@@ -2,10 +2,13 @@
   'use strict';
 
   const DB_NAME = 'digitalizador-livros-local';
-  const DB_VERSION = 1;
+  const DB_VERSION = 5;
   const STORE = 'projects';
+  const RESOURCE_STORE = 'resources';
+  const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
+  const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, libPromises: new Map(), thumbUrls: new Map() };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -20,12 +23,55 @@
     state.libPromises.set(key, promise); return promise;
   }
   async function ensurePdfJs() {
-    const lib = await loadExternalScript('PDF.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
-    lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    return lib;
+    if (state.pdfLibPromise) return state.pdfLibPromise;
+    state.pdfLibPromise = import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.min.mjs')
+      .then(lib => {
+        lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.worker.min.mjs';
+        return lib;
+      })
+      .catch(error => {
+        state.pdfLibPromise = null;
+        throw new Error('Não foi possível carregar o mecanismo PDF.js atualizado: ' + (error?.message || error));
+      });
+    return state.pdfLibPromise;
   }
-  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', 'Tesseract'); }
-  async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip'); }
+  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js', 'Tesseract'); }
+  async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js', 'JSZip'); }
+
+  async function loadVeroAsset(filename) {
+    const id = 'vero-' + VERO_COMMIT + '-' + filename;
+    const cached = await resourceRequest('readonly', store => store.get(id));
+    if (cached && cached.content) return cached.content;
+    const urls = [VERO_BASE + '/' + filename, 'https://raw.githubusercontent.com/LibreOffice/dictionaries/' + VERO_COMMIT + '/pt_BR/' + filename];
+    let lastError = null;
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, {mode:'cors', credentials:'omit'});
+        if (!response.ok) throw new Error('Falha ao baixar ' + filename + ' (HTTP ' + response.status + ').');
+        const content = await response.text();
+        await resourceRequest('readwrite', store => store.put({id, content, source:url, savedAt:Date.now()}));
+        return content;
+      } catch (error) { lastError = error; }
+    }
+    throw lastError || new Error('Não foi possível carregar ' + filename + '.');
+  }
+  async function ensurePortugueseDictionary() {
+    if (state.spellDictionary && state.spellDictionary.loaded) return state.spellDictionary;
+    if (state.spellDictionaryPromise) return state.spellDictionaryPromise;
+    state.spellDictionaryPromise = (async () => {
+      if (typeof window.Typo !== 'function') throw new Error('O mecanismo de verificação ortográfica não foi carregado. Atualize o aplicativo e tente novamente.');
+      const files = await Promise.all([loadVeroAsset('pt_BR.aff'), loadVeroAsset('pt_BR.dic')]);
+      return new Promise((resolve, reject) => {
+        new window.Typo('pt_BR', files[0], files[1], {
+          asyncLoad: true,
+          loadedCallback: dictionary => { state.spellDictionary = dictionary; resolve(dictionary); },
+          errorCallback: reject
+        });
+      });
+    })();
+    try { return await state.spellDictionaryPromise; }
+    catch (error) { state.spellDictionaryPromise = null; throw error; }
+  }
 
   function makeId() { return (crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`); }
   function escapeHtml(value = '') { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -34,25 +80,91 @@
   function openDb() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'id'}); };
-      request.onsuccess = () => resolve(request.result);
+      request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, {keyPath:'id'}); if (!db.objectStoreNames.contains(RESOURCE_STORE)) db.createObjectStore(RESOURCE_STORE, {keyPath:'id'}); };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
   }
   function dbRequest(mode, operation) {
     return new Promise((resolve, reject) => {
       const tx = state.db.transaction(STORE, mode);
-      const store = tx.objectStore(STORE);
-      const req = operation(store);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      const req = operation(tx.objectStore(STORE));
+      let result;
+      req.onsuccess = () => { result = req.result; };
+      req.onerror = () => reject(req.error || new Error('Falha ao acessar os projetos locais.'));
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || req.error || new Error('Falha na transação de projetos.'));
+      tx.onabort = () => reject(tx.error || req.error || new Error('A gravação do projeto foi interrompida.'));
     });
   }
-  async function allProjects() { return (await dbRequest('readonly', store => store.getAll())).sort((a,b) => b.updatedAt - a.updatedAt); }
+  function resourceRequest(mode, operation) {
+    return new Promise((resolve, reject) => {
+      const tx = state.db.transaction(RESOURCE_STORE, mode);
+      const req = operation(tx.objectStore(RESOURCE_STORE));
+      let result;
+      req.onsuccess = () => { result = req.result; };
+      req.onerror = () => reject(req.error || new Error('Falha ao acessar os recursos locais.'));
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || req.error || new Error('Falha na transação de recursos.'));
+      tx.onabort = () => reject(tx.error || req.error || new Error('A gravação do recurso foi interrompida.'));
+    });
+  }
+  async function warnIfStorageNearLimit() {
+    if (!navigator.storage?.estimate) return;
+    try {
+      const estimate = await navigator.storage.estimate();
+      if (!Number.isFinite(estimate.usage) || !Number.isFinite(estimate.quota) || estimate.quota <= 0) return;
+      const ratio = estimate.usage / estimate.quota;
+      if (ratio >= 0.85) {
+        const percent = Math.round(ratio * 100);
+        showMessage(
+          'Armazenamento quase cheio',
+          `O navegador estima que este aplicativo está usando cerca de ${percent}% do espaço disponível. Baixe um backup do projeto e guarde-o fora deste aparelho antes de continuar.`
+        );
+      }
+    } catch (_) { /* A estimativa de armazenamento não está disponível neste navegador. */ }
+  }
+  function hydrateProjectFromStorage(record) {
+    if (!record) return record;
+    const pages = (record.pages || []).map(page => {
+      if (page.imageBlob instanceof Blob || !(page.imageBuffer instanceof ArrayBuffer)) return page;
+      const {imageBuffer, imageType, ...metadata} = page;
+      return {...metadata, imageBlob:new Blob([imageBuffer], {type:imageType || 'application/octet-stream'})};
+    });
+    return {...record, pages};
+  }
+  async function projectForStorage(project) {
+    const pages = [];
+    for (const page of (project.pages || [])) {
+      if (page.imageBlob instanceof Blob) {
+        const {imageBlob, ...metadata} = page;
+        pages.push({...metadata, imageBuffer:await imageBlob.arrayBuffer(), imageType:imageBlob.type || 'application/octet-stream'});
+      } else if (Object.prototype.hasOwnProperty.call(page, 'imageBlob')) {
+        const {imageBlob, ...metadata} = page;
+        pages.push(metadata);
+      } else {
+        pages.push({...page});
+      }
+    }
+    return {...project, pages};
+  }
+  async function allProjects() {
+    const records = await dbRequest('readonly', store => store.getAll());
+    // A home screen needs metadata only; avoid retaining every book image in memory.
+    return records.map(project => ({
+      ...project,
+      pages:(project.pages || []).map(({imageBlob, imageBuffer, imageType, ...metadata}) => metadata)
+    })).sort((a,b) => b.updatedAt - a.updatedAt);
+  }
   async function saveProject(project = state.activeProject) {
     if (!project) return;
     project.updatedAt = Date.now();
-    await dbRequest('readwrite', store => store.put(project));
+    const record = await projectForStorage(project);
+    await dbRequest('readwrite', store => store.put(record));
     state.projects = await allProjects();
     renderHome();
     renderWorkspaceHeader();
@@ -76,7 +188,7 @@
     $('emptyState').classList.toggle('hidden', state.projects.length > 0);
     state.projects.forEach(project => {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'project-card';
-      const reviewed = project.pages.filter(p => p.reviewed).length;
+      const reviewed = project.pages.filter(p => p.autoCheck?.status).length;
       card.innerHTML = `<div class="project-card-top"><div class="project-cover">▤</div><span class="project-date">${formatDate(project.updatedAt)}</span></div><h3>${escapeHtml(project.title)}</h3><p>${escapeHtml(project.author || 'Autor não informado')}</p><div class="project-meta"><span>${project.pages.length} páginas</span><span>${reviewed} conferidas</span></div>`;
       card.addEventListener('click', () => openProject(project.id)); list.appendChild(card);
     });
@@ -86,11 +198,21 @@
   }
   function selectedPage() { return state.activeProject?.pages.find(p => p.id === state.selectedPageId) || null; }
   function updateProgress() {
-    const pages = state.activeProject?.pages || []; const reviewed = pages.filter(p => p.reviewed).length;
-    const percent = pages.length ? reviewed / pages.length * 100 : 0;
-    $('reviewProgress').style.width = `${percent}%`;
-    $('reviewProgressText').textContent = `${reviewed} de ${pages.length} páginas conferidas`;
+    const pages=state.activeProject?.pages||[],checked=pages.filter(p=>p.autoCheck?.status).length;
+    $('reviewProgress').style.width=`${pages.length?checked/pages.length*100:0}%`;
+    $('reviewProgressText').textContent=`${checked} de ${pages.length} páginas analisadas automaticamente`;
   }
+  function analyzePage(page) {
+    const issues=[],text=String(page.text||'').trim();
+    if(!page.imageBlob)issues.push('Imagem original ausente.');
+    if(!text)issues.push('Nenhum texto reconhecido ou digitado.');
+    if(Number.isFinite(page.ocrConfidence)&&page.ocrConfidence<70)issues.push('Confiança média do OCR abaixo de 70%.');
+    if((page.ocrLowConfidenceWords||[]).length)issues.push(`${page.ocrLowConfidenceWords.length} palavra(s) com baixa confiança.`);
+    detectFlags(text).forEach(flag=>issues.push(flag));
+    page.autoCheck={status:issues.length?'needs-attention':'passed',issues,checkedAt:Date.now(),wordCount:words(text)};
+    return page.autoCheck;
+  }
+  function analyzeProjectPages(project=state.activeProject){if(!project)return;project.pages.forEach(analyzePage);updateProgress();}
   function renderWorkspaceHeader() {
     const project = state.activeProject; if (!project) return;
     $('workspaceTitle').textContent = project.title;
@@ -125,6 +247,9 @@
     return flags;
   }
   function renderEditor() {
+    state.spellIssues = [];
+    $('spellcheckPanel').classList.add('hidden');
+    $('spellcheckResults').replaceChildren();
     const page = selectedPage();
     $('noPageState').classList.toggle('hidden', !!page);
     $('pageEditor').classList.toggle('hidden', !page);
@@ -137,27 +262,185 @@
     $('pageStatus').textContent = page.reviewed ? 'Conferida manualmente' : page.text ? 'Revisar' : 'Pendente';
     $('pageStatus').className = `status-badge ${page.reviewed ? 'status-reviewed' : page.text ? 'status-ocr' : 'status-pending'}`;
     const img = $('pagePreview');
-    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
+    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>renderPageLayout(page); img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
+    renderPageLayout(page);
+    const qualityPanel = $('ocrQualityPanel');
+    const qualityStatus = $('ocrQualityStatus');
+    const lowWords = $('ocrLowConfidenceWords');
+    const hasOcrQuality = Number.isFinite(page.ocrConfidence);
+    qualityPanel.classList.toggle('hidden', !hasOcrQuality);
+    lowWords.replaceChildren();
+    if (hasOcrQuality) {
+      const confidence = Math.round(page.ocrConfidence);
+      const mode = page.ocrSegmentation === '6' ? 'bloco uniforme' : 'coluna de texto';
+      qualityStatus.textContent = `Confiança média estimada: ${confidence}% · leitura por ${mode}.${page.ocrPasses > 1 ? ' Foram comparadas duas configurações de leitura.' : ''}`;
+      (page.ocrLowConfidenceWords || []).forEach(item => {
+        const li = document.createElement('li');
+        li.textContent = `${item.text} (${Math.round(item.confidence)}%)`;
+        lowWords.appendChild(li);
+      });
+      if (!(page.ocrLowConfidenceWords || []).length) {
+        const li = document.createElement('li');
+        li.textContent = 'Nenhuma palavra isolada com confiança baixa foi destacada. Ainda é necessário conferir a página na imagem.';
+        lowWords.appendChild(li);
+      }
+    }
+    const check=page.autoCheck||analyzePage(page); $('autoCheckPanel').classList.remove('hidden'); $('autoCheckStatus').textContent=check.status==='passed'?'Verificações automáticas sem alertas. Isso não comprova fidelidade da transcrição.':'Atenção: '+check.issues.length+' ponto(s) precisam ser avaliados.'; $('autoCheckIssues').replaceChildren(); check.issues.forEach(issue=>{const li=document.createElement('li');li.textContent=issue;$('autoCheckIssues').appendChild(li);});
     const flags = detectFlags(page.text || ''); const warning = $('pageWarnings');
     warning.classList.toggle('hidden', flags.length === 0);
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
+  $('layoutLayerSelect').addEventListener('change',()=>renderPageLayout(selectedPage()));
+
+
+  function renderSpellcheckPanel(message) {
+    const panel = $('spellcheckPanel');
+    panel.classList.remove('hidden');
+    $('spellcheckStatus').textContent = message;
+    const list = $('spellcheckResults');
+    list.replaceChildren();
+    state.spellIssues.forEach(issue => {
+      const item = document.createElement('li');
+      item.className = 'spellcheck-item';
+      const copy = document.createElement('div');
+      copy.className = 'spellcheck-word';
+      const word = document.createElement('strong');
+      word.textContent = issue.word;
+      const count = document.createElement('small');
+      count.textContent = issue.count + (issue.count === 1 ? ' ocorrência' : ' ocorrências');
+      copy.append(word, count);
+      const actions = document.createElement('div');
+      actions.className = 'spellcheck-actions';
+      issue.suggestions.forEach(suggestion => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'spellcheck-suggestion';
+        button.dataset.spellAction = 'replace';
+        button.dataset.spellWord = issue.word;
+        button.dataset.spellSuggestion = suggestion;
+        button.textContent = suggestion;
+        button.title = 'Substituir todas as ocorrências desta palavra nesta página';
+        actions.appendChild(button);
+      });
+      const ignore = document.createElement('button');
+      ignore.type = 'button';
+      ignore.className = 'spellcheck-ignore';
+      ignore.dataset.spellAction = 'ignore';
+      ignore.dataset.spellWord = issue.word;
+      ignore.textContent = 'Ignorar';
+      actions.appendChild(ignore);
+      item.append(copy, actions);
+      list.appendChild(item);
+    });
+  }
+  function applyWordCase(suggestion, original) {
+    if (/^\p{Lu}+$/u.test(original)) return suggestion.toLocaleUpperCase('pt-BR');
+    if (/^\p{Lu}/u.test(original)) {
+      const chars = Array.from(suggestion);
+      if (chars.length) chars[0] = chars[0].toLocaleUpperCase('pt-BR');
+      return chars.join('');
+    }
+    return suggestion.toLocaleLowerCase('pt-BR');
+  }
+  function escapeRegexWord(word) {
+    return word.replace(/([\\^$.*+?()[\]{}|])/g, '\\$1');
+  }
+  function replaceWholeWord(text, word, suggestion) {
+    const escaped = escapeRegexWord(word);
+    const pattern = new RegExp('(^|[^\\p{L}\\p{M}\\p{N}])(' + escaped + ')(?=$|[^\\p{L}\\p{M}\\p{N}])', 'giu');
+    return text.replace(pattern, (full, before, original) => before + applyWordCase(suggestion, original));
+  }
+  async function runSpellingReview() {
+    const page = selectedPage();
+    if (!page) return;
+    const pageId = page.id;
+    updateCurrentPageFromForm();
+    await saveProject();
+    const text = $('pageTextInput').value;
+    if (!text.trim()) return showMessage('Não há texto para revisar', 'Execute o OCR ou digite a transcrição desta página antes de verificar a ortografia.');
+    const button = $('spellcheckButton');
+    button.disabled = true;
+    state.spellIssues = [];
+    renderSpellcheckPanel('Carregando o dicionário VERO pt-BR. Na primeira utilização, é necessário estar conectado à internet; os arquivos ficam guardados neste aparelho para as próximas verificações.');
+    try {
+      const dictionary = await ensurePortugueseDictionary();
+      if (!selectedPage() || selectedPage().id !== pageId) return;
+      $('spellcheckStatus').textContent = 'Dicionário carregado. Analisando as palavras desta página…';
+      const tokens = text.match(/[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*/gu) || [];
+      const unique = new Map();
+      tokens.forEach(token => {
+        const key = token.toLocaleLowerCase('pt-BR');
+        const current = unique.get(key);
+        if (current) current.count++;
+        else unique.set(key, {word:token, count:1});
+      });
+      const issues = [];
+      for (const entry of unique.values()) {
+        const normalized = entry.word.toLocaleLowerCase('pt-BR');
+        if (Array.from(normalized).length < 3 || /^\p{Lu}+$/u.test(entry.word)) continue;
+        if (dictionary.check(entry.word) || dictionary.check(normalized)) continue;
+        issues.push({...entry, suggestions:dictionary.suggest(normalized).slice(0,3)});
+        if (issues.length >= 50) break;
+      }
+      state.spellIssues = issues;
+      if (!issues.length) {
+        renderSpellcheckPanel('Nenhuma palavra suspeita foi encontrada pelo VERO nesta página. Isso não garante que o OCR esteja correto; compare a transcrição com a imagem.');
+      } else {
+        const suffix = issues.length >= 50 ? ' (lista limitada às primeiras 50 palavras)' : '';
+        renderSpellcheckPanel(issues.length + ' palavra(s) não encontrada(s) no dicionário VERO' + suffix + '. Nomes próprios, termos técnicos, estrangeirismos e grafias antigas também podem aparecer aqui.');
+      }
+    } catch (error) {
+      if (selectedPage() && selectedPage().id === pageId) renderSpellcheckPanel('Não foi possível carregar ou processar o dicionário: ' + (error.message || error));
+    } finally {
+      button.disabled = false;
+    }
+  }
+  async function handleSpellcheckAction(event) {
+    const button = event.target.closest('button[data-spell-action]');
+    if (!button) return;
+    const word = button.dataset.spellWord || '';
+    if (button.dataset.spellAction === 'ignore') {
+      state.spellIssues = state.spellIssues.filter(issue => issue.word.toLocaleLowerCase('pt-BR') !== word.toLocaleLowerCase('pt-BR'));
+      renderSpellcheckPanel('Palavra ignorada nesta revisão. As demais sugestões continuam disponíveis.');
+      return;
+    }
+    const suggestion = button.dataset.spellSuggestion || '';
+    const input = $('pageTextInput');
+    const updated = replaceWholeWord(input.value, word, suggestion);
+    if (updated === input.value) return;
+    input.value = updated;
+    $('wordCount').textContent = words(updated) + ' palavras';
+    const page = selectedPage();
+    if (page) {
+      page.text = updated;
+      page.reviewed = false;
+      page.status = 'revisar';
+      await saveProject();
+      renderPageList();
+    }
+    state.spellIssues = state.spellIssues.filter(issue => issue.word.toLocaleLowerCase('pt-BR') !== word.toLocaleLowerCase('pt-BR'));
+    renderSpellcheckPanel('Substituição aplicada: “' + word + '” → “' + suggestion + '”. Confira o resultado na imagem original.');
+  }
   async function openProject(id) {
-    state.activeProject = await dbRequest('readonly', store => store.get(id));
+    const storedProject = await dbRequest('readonly', store => store.get(id));
+    state.activeProject = hydrateProjectFromStorage(storedProject);
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
+    analyzeProjectPages();
+    const record = await projectForStorage(state.activeProject);
+    await dbRequest('readwrite',store=>store.put(record));
     state.selectedPageId = pageOrder(state.activeProject)[0]?.id || null;
     renderWorkspaceHeader(); renderPageList(); renderEditor(); switchView('workspace');
   }
   async function createProject(title, author) {
     const project = {id:makeId(),title:title.trim(),author:author.trim(),createdAt:Date.now(),updatedAt:Date.now(),pages:[]};
-    await dbRequest('readwrite', store => store.put(project)); state.projects = await allProjects(); renderHome(); await openProject(project.id);
+    const record = await projectForStorage(project); await dbRequest('readwrite', store => store.put(record)); state.projects = await allProjects(); renderHome(); await openProject(project.id);
   }
   function updateCurrentPageFromForm() {
     const page = selectedPage(); if (!page) return;
     page.printedPage = $('printedPageInput').value.trim(); page.chapter = $('chapterInput').value.trim() || 'Capítulo 1'; page.text = $('pageTextInput').value;
-    page.reviewed = false; page.status = page.text.trim() ? 'revisar' : 'pendente';
+    page.reviewed = false; page.status = page.text.trim() ? 'revisar' : 'pendente'; analyzePage(page);
   }
   async function saveCurrentPage() {
     if (!selectedPage()) return;
@@ -168,15 +451,20 @@
     const accepted = [...files].filter(f => f.type.startsWith('image/')).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
     if (!accepted.length) return showMessage('Nenhuma imagem encontrada','Escolha arquivos JPG, PNG, WebP ou outra imagem compatível com o navegador.');
     let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
-    accepted.forEach(file => state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob:file,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'}));
-    await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`);
+    accepted.forEach(file => {
+      // File herda de Blob, mas alguns WebKit/Safari falham ao serializar o objeto
+      // File diretamente no IndexedDB. Persiste um Blob simples com o mesmo MIME.
+      const imageBlob = file.slice(0, file.size, file.type || 'application/octet-stream');
+      state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'});
+    });
+    await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`); await warnIfStorageNearLimit();
   }
   async function importPdfRange(file,start,end) {
     if (!state.activeProject) return;
     $('pdfRangeDialog').close(); setBusy(true);
     try {
-      await ensurePdfJs();
-      const buffer = await file.arrayBuffer(); const pdf = await pdfjsLib.getDocument({data:buffer}).promise;
+      const pdfjs = await ensurePdfJs();
+      const buffer = await file.arrayBuffer(); const pdf = await pdfjs.getDocument({data:buffer,isEvalSupported:false}).promise;
       const from = Math.max(1,Math.min(start,pdf.numPages)); const to = Math.max(from,Math.min(end,pdf.numPages));
       let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
       for (let n=from;n<=to;n++) {
@@ -189,7 +477,7 @@
         state.activeProject.pages.push({id:makeId(),order:order++,filename:`${file.name} · página ${n}`,imageBlob:blob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente',sourcePdfPage:n});
         page.cleanup(); canvas.width=1; canvas.height=1;
       }
-      await saveProject(); state.selectedPageId = state.activeProject.pages.at(-1)?.id || null; renderPageList(); renderEditor(); showToast(`${to-from+1} página(s) importada(s) do PDF.`);
+      await saveProject(); state.selectedPageId = state.activeProject.pages.at(-1)?.id || null; renderPageList(); renderEditor(); showToast(`${to-from+1} página(s) importada(s) do PDF.`); await warnIfStorageNearLimit();
     } finally { setBusy(false); $('ocrProgressWrap').classList.add('hidden'); }
   }
   function setBusy(value) {
@@ -200,7 +488,7 @@
     if (state.worker) return state.worker;
     await ensureTesseract();
     state.worker = await Tesseract.createWorker('por', 1, {
-      langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+      langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/por@1.0.0/4.0.0_best_int',
       logger: message => {
         if (message.status === 'loading tesseract core') { $('ocrProgressText').textContent = 'Carregando mecanismo de OCR…'; }
         else if (message.status === 'loading language traineddata') { $('ocrProgressText').textContent = 'Baixando o idioma português para o OCR…'; }
@@ -208,6 +496,79 @@
     });
     try { await state.worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'}); } catch (_) { /* Padrão do mecanismo caso a opção varie entre versões. */ }
     return state.worker;
+  }
+  async function prepareImageForOcr(blob) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(blob);
+      const longest = Math.max(bitmap.width, bitmap.height);
+      const scale = longest < 1500 ? Math.min(1.5, 1500 / longest) : longest > 3200 ? 3200 / longest : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d', {willReadFrequently:true});
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = image.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const gray = pixels[i] * 0.299 + pixels[i+1] * 0.587 + pixels[i+2] * 0.114;
+        const enhanced = Math.max(0, Math.min(255, (gray - 128) * 1.12 + 128));
+        pixels[i] = pixels[i+1] = pixels[i+2] = enhanced;
+      }
+      context.putImageData(image, 0, 0);
+      return canvas;
+    } finally {
+      if (bitmap) bitmap.close();
+    }
+  }
+  function normalizeOcrLayout(data, imageWidth, imageHeight) {
+    const valid=box=>box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0;
+    const blocks=[],paragraphs=[],lines=[];
+    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:`b${bi}`,bbox:block.bbox,text:String(block.text||'').slice(0,500)});
+      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:`b${bi}p${pi}`,bbox:p.bbox,text:String(p.text||'').slice(0,500)});
+        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:`b${bi}p${pi}l${li}`,bbox:line.bbox,text:String(line.text||'').slice(0,300)});});});});
+    return {source:'tesseract-blocks',imageWidth:Number(imageWidth)||null,imageHeight:Number(imageHeight)||null,blocks,paragraphs,lines,analyzedAt:Date.now()};
+  }
+  function renderPageLayout(page) {
+    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout;
+    const ok=!!(layout?.imageWidth&&layout?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
+    const layer=$('layoutLayerSelect').value||'blocks',items=layout[layer]||[],colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e'},ns='http://www.w3.org/2000/svg';
+    items.forEach((item,i)=>{const r=document.createElementNS(ns,'rect'),b=item.bbox;r.setAttribute('x',b.x0);r.setAttribute('y',b.y0);r.setAttribute('width',b.x1-b.x0);r.setAttribute('height',b.y1-b.y0);r.setAttribute('fill',colors[layer]);r.setAttribute('fill-opacity','.08');r.setAttribute('stroke',colors[layer]);r.setAttribute('stroke-width','3');r.setAttribute('vector-effect','non-scaling-stroke');r.dataset.layoutIndex=String(i+1);overlay.appendChild(r);});
+    $('layoutSummary').textContent=`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR. Análise geométrica, sem classificação editorial.`;
+    const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
+  }
+  function lowConfidenceWords(data) {
+    // Tesseract.js 6+ retorna palavras dentro das linhas dos blocos, em vez
+    // de preencher automaticamente data.words como nas versões anteriores.
+    const words = Array.isArray(data.words)
+      ? data.words
+      : (data.blocks || []).flatMap(block =>
+          (block.paragraphs || []).flatMap(paragraph =>
+            (paragraph.lines || []).flatMap(line => line.words || [])
+          )
+        );
+    return words
+      .filter(word => word.text && /[\p{L}\p{N}]/u.test(word.text) && Number.isFinite(word.confidence) && word.confidence < 65)
+      .sort((a,b) => a.confidence - b.confidence)
+      .slice(0, 20)
+      .map(word => ({text:String(word.text).slice(0,60), confidence:word.confidence}));
+  }
+  async function recognizeWithContext(worker, blob) {
+    let input = blob;
+    try { input = await prepareImageForOcr(blob); } catch (_) { /* Usa a imagem original se o pré-processamento não estiver disponível. */ }
+    await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
+    const first = await worker.recognize(input, {}, {blocks:true});
+    let chosen = first;
+    let passes = 1;
+    if ((first.data.confidence ?? 0) < 75) {
+      await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+      const second = await worker.recognize(input, {}, {blocks:true});
+      passes = 2;
+      if ((second.data.confidence ?? 0) > (first.data.confidence ?? 0)) chosen = second;
+    }
+    const segmentation = chosen === first ? '4' : '6';
+    await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
+    return {data:chosen.data, passes, segmentation};
   }
   async function runOcr() {
     const pending = pageOrder(state.activeProject).filter(p=>p.imageBlob && !p.text.trim());
@@ -217,28 +578,32 @@
     try {
       worker = await getOcrWorker();
       for (let i=0;i<pending.length;i++) {
-        const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
-        const result = await worker.recognize(page.imageBlob);
+        const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Preparando imagem e reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
+        const result = await recognizeWithContext(worker, page.imageBlob);
         page.text = (result.data.text || '').trim(); page.status = page.text ? 'revisar' : 'vazio'; page.reviewed = false;
         page.ocrConfidence = result.data.confidence ?? null;
+        page.ocrPasses = result.passes;
+        page.ocrSegmentation = result.segmentation;
+        page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
+        const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
+        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height); analyzePage(page);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
-      $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s).`;
-      renderPageList(); renderEditor(); showToast('OCR concluído. Revise as páginas antes de exportar.');
+      analyzeProjectPages(); $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s) e analisada(s).`;
+      renderPageList(); renderEditor(); showToast('OCR concluído. Confira os trechos sinalizados e compare a transcrição com a imagem.');
     } catch (error) {
       showMessage('Não foi possível concluir o OCR',`${error.message || error}\n\nAs páginas já processadas foram salvas. Você pode tentar novamente depois.`);
     } finally { setBusy(false); setTimeout(()=>$('ocrProgressWrap').classList.add('hidden'),2500); }
   }
   async function sortByPrintedPage() {
-    const pages=state.activeProject.pages; const nums=pages.map(p=>String(p.printedPage||'').trim());
-    if (pages.length<2 || nums.some(n=>!/^\d+$/.test(n)) || new Set(nums).size!==nums.length) {
-      return showMessage('Não foi possível ordenar automaticamente','Preencha o fólio impresso de todas as páginas com números únicos. Se houver páginas romanas, sem número ou repetidas, confira a sequência manualmente.');
-    }
-    pages.sort((a,b)=>Number(a.printedPage)-Number(b.printedPage)); pages.forEach((p,i)=>p.order=i);
-    await saveProject(); renderPageList(); showToast('Páginas ordenadas pelo fólio impresso.');
+    const pages=state.activeProject.pages;
+    if(pages.length<2)return showToast('Adicione pelo menos duas páginas para organizar.');
+    pages.sort((a,b)=>String(a.filename||'').localeCompare(String(b.filename||''),'pt-BR',{numeric:true,sensitivity:'base'})||(a.sourcePdfPage||0)-(b.sourcePdfPage||0));
+    pages.forEach((page,index)=>page.order=index);
+    await saveProject();renderPageList();showToast('Páginas organizadas automaticamente pelo nome dos arquivos e pela sequência de origem do PDF.');
   }
-  function pageAsParagraphs(text) {
+    function pageAsParagraphs(text) {
     return String(text||'').trim().split(/\n\s*\n+/).map(p=>p.replace(/\s*\n\s*/g,' ').trim()).filter(Boolean);
   }
   function buildBookHtml(project) {
@@ -247,6 +612,7 @@
     return {pages,groups};
   }
   async function exportEpub() {
+    const project = state.activeProject;
     if (!state.activeProject?.pages.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
     try { await ensureJSZip(); } catch (error) { return showMessage('Biblioteca EPUB indisponível',error.message||String(error)); }
     const empty=state.activeProject.pages.filter(p=>!p.text.trim()).length;
@@ -257,20 +623,17 @@
       zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
       const {groups}=buildBookHtml(state.activeProject); const oebps=zip.folder('OEBPS');
       const esc=escapeHtml; const chapterLinks=[]; const manifest=[]; const spine=[];
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:start;} .pagebreak{display:block;margin:1.5em 0;color:#777;font-size:.8em;text-indent:0;}');
+      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}');
       manifest.push('<item id="style" href="style.css" media-type="text/css"/>');
       for(let i=0;i<groups.length;i++){
         const group=groups[i], filename=`chapter-${i+1}.xhtml`,id=`chapter${i+1}`;
-        const content=group.pages.map(page=>{
-          const folio=page.printedPage?`Página ${esc(page.printedPage)}`:`Captura ${page.order+1}`;
-          const mark=`<span id="page-${page.order+1}" class="pagebreak" epub:type="pagebreak" title="${esc(page.printedPage||String(page.order+1))}">${folio}</span>`;
-          const paras=pageAsParagraphs(page.text).map(p=>`<p>${esc(p)}</p>`).join('');
-          return `${mark}${paras||'<p>[Página sem transcrição]</p>'}`;
-        }).join('');
-        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
+        // As fotos são fontes da transcrição, não elementos editoriais do livro:
+        // não inserir rótulos "Captura", fólios automáticos nem quebras entre fotos.
+        const content=group.pages.flatMap(page=>pageAsParagraphs(page.text)).map(p=>`<p>${esc(p)}</p>`).join('');
+        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
         oebps.file(filename,xhtml);manifest.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`);spine.push(`<itemref idref="${id}"/>`);chapterLinks.push(`<li><a href="${filename}">${esc(group.title)}</a></li>`);
       }
-      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
+      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
       const identifier=`urn:uuid:${project.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(project.title)}</dc:title><dc:language>pt-BR</dc:language>${project.author?`<dc:creator>${esc(project.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
       oebps.file('content.opf',opf);
@@ -283,8 +646,8 @@
   function exportPdf() {
     if(!state.activeProject?.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
     const {groups}=buildBookHtml(state.activeProject); const esc=escapeHtml;
-    const body=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.map(page=>`<article class="source-page"><div class="folio">${page.printedPage?`Página ${esc(page.printedPage)}`:`Captura ${page.order+1}`}</div>${pageAsParagraphs(page.text).map(p=>`<p>${esc(p)}</p>`).join('')||'<p>[Página sem transcrição]</p>'}</article>`).join('')}</section>`).join('');
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(state.activeProject.title)}</title><style>body{font-family:Georgia,serif;color:#111;line-height:1.55;margin:18mm}h1{text-align:center;margin:0 0 24mm;font-size:22pt;break-before:page}.chapter:first-child h1{break-before:auto}.folio{font-size:9pt;color:#666;text-align:center;margin:0 0 12mm}.source-page{break-after:page;page-break-after:always}p{font-size:11pt;text-align:justify;text-indent:1.2cm;margin:0 0 .8em}@page{size:A5;margin:18mm}</style></head><body><header><h1>${esc(state.activeProject.title)}</h1>${state.activeProject.author?`<p style="text-align:center;text-indent:0">${esc(state.activeProject.author)}</p>`:''}</header>${body}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),600));</script></body></html>`;
+    const body=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageAsParagraphs(page.text)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
+    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(state.activeProject.title)}</title><style>body{font-family:Georgia,serif;color:#111;line-height:1.55;margin:18mm}h1{text-align:center;margin:0 0 24mm;font-size:22pt;break-before:page}.chapter:first-child h1{break-before:auto}p{font-size:11pt;text-align:justify;text-indent:1.2cm;margin:0 0 .8em}@page{size:A5;margin:18mm}</style></head><body><header><h1>${esc(state.activeProject.title)}</h1>${state.activeProject.author?`<p style="text-align:center;text-indent:0">${esc(state.activeProject.author)}</p>`:''}</header>${body}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),600));</script></body></html>`;
     const printWindow=window.open('','_blank');
     if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
     printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
@@ -301,7 +664,7 @@
     const payload=JSON.parse(await file.text());if(payload.format!=='digitalizador-backup-v1'||!payload.project?.pages)throw new Error('Este arquivo não parece ser um backup válido do Digitalizador.');
     const project={...payload.project,pages:[]};for(const page of payload.project.pages)project.pages.push({...page,imageBlob:page.imageBlob?await dataUrlToBlob(page.imageBlob):null});
     project.id=makeId();project.title=`${project.title} (cópia)`;project.updatedAt=Date.now();
-    await dbRequest('readwrite',store=>store.put(project));state.projects=await allProjects();renderHome();await openProject(project.id);showToast('Backup restaurado como um novo projeto.');
+    const record=await projectForStorage(project);await dbRequest('readwrite',store=>store.put(record));state.projects=await allProjects();renderHome();await openProject(project.id);showToast('Backup restaurado como um novo projeto.');
   }
   async function deleteCurrentPage(){
     const page=selectedPage();if(!page||!confirm('Excluir esta página e sua imagem do armazenamento local?'))return;
@@ -320,13 +683,15 @@
     $('newProjectForm').addEventListener('submit',async event=>{event.preventDefault();const title=$('newTitleInput').value,author=$('newAuthorInput').value;$('newProjectDialog').close();$('newProjectForm').reset();await createProject(title,author);});
     $('backHomeButton').addEventListener('click',()=>switchView('home'));
     $('photoInput').addEventListener('change',async event=>{await importPhotos([...event.target.files]);event.target.value='';});
-    $('pdfInput').addEventListener('change',async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;try{await ensurePdfJs();const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;state.pendingPdf=file;$('pdfRangeInfo').textContent=`${file.name} · ${pdf.numPages} páginas detectadas.`;$('pdfStartInput').value=1;$('pdfEndInput').value=pdf.numPages;$('pdfEndInput').max=pdf.numPages;$('pdfRangeDialog').showModal();}catch(error){showMessage('Não foi possível abrir o PDF',error.message||String(error));}});
+    $('pdfInput').addEventListener('change',async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;try{const pdfjs=await ensurePdfJs();const pdf=await pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;state.pendingPdf=file;$('pdfRangeInfo').textContent=`${file.name} · ${pdf.numPages} páginas detectadas.`;$('pdfStartInput').value=1;$('pdfEndInput').value=pdf.numPages;$('pdfEndInput').max=pdf.numPages;$('pdfRangeDialog').showModal();}catch(error){showMessage('Não foi possível abrir o PDF',error.message||String(error));}});
     $('cancelPdfImport').addEventListener('click',()=>$('pdfRangeDialog').close());
     $('pdfRangeForm').addEventListener('submit',async event=>{event.preventDefault();const start=Number($('pdfStartInput').value),end=Number($('pdfEndInput').value);if(!start||!end||end<start)return showMessage('Intervalo inválido','A página final deve ser igual ou maior que a inicial.');try{await importPdfRange(state.pendingPdf,start,end);state.pendingPdf=null;}catch(error){showMessage('Falha ao importar PDF',error.message||String(error));}});
     $('savePageButton').addEventListener('click',saveCurrentPage);
     $('markReviewedButton').addEventListener('click',async()=>{if(!selectedPage())return;updateCurrentPageFromForm();const page=selectedPage();page.reviewed=true;page.status='conferida';await saveProject();renderPageList();renderEditor();showToast('Página marcada como conferida manualmente.');});
     $('deletePageButton').addEventListener('click',deleteCurrentPage);
     $('pageTextInput').addEventListener('input',()=>{$('wordCount').textContent=`${words($('pageTextInput').value)} palavras`;});
+    $('spellcheckButton').addEventListener('click',runSpellingReview);
+    $('spellcheckPanel').addEventListener('click',event=>{handleSpellcheckAction(event).catch(error=>showMessage('Não foi possível aplicar a sugestão',error.message||String(error)));});
     $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);
     $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);
     $('backupButton').addEventListener('click',exportBackup);$('restoreInput').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{await restoreBackup(file);}catch(error){showMessage('Falha ao restaurar backup',error.message||String(error));}});
@@ -335,14 +700,25 @@
     $('projectMenuButton').addEventListener('click',()=>showMessage('Opções do projeto','Você pode baixar um backup para transferir o livro a outro navegador ou excluir o projeto pelo botão no final da tela.'));
     window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();state.installPrompt=event;$('installButton').classList.remove('hidden');});
     $('installButton').addEventListener('click',async()=>{if(!state.installPrompt){showMessage('Instalar no Android','No Chrome, abra o menu ⋮ e escolha “Instalar aplicativo” ou “Adicionar à tela inicial”.');return;}state.installPrompt.prompt();await state.installPrompt.userChoice;state.installPrompt=null;$('installButton').classList.add('hidden');});
+    $('reloadAppButton').addEventListener('click',()=>window.location.reload());
     window.addEventListener('appinstalled',()=>showToast('Digitalizador instalado no aparelho.'));
   }
 
   async function init(){
     bindEvents();
-    try{state.db=await openDb();state.projects=await allProjects();renderHome();}
+    try{state.db=await openDb();state.projects=await allProjects();renderHome();$('newProjectButton').disabled=false;$('emptyCreateButton').disabled=false;}
     catch(error){showMessage('Armazenamento indisponível','Este navegador não liberou o armazenamento local. Abra o aplicativo no Chrome atualizado e tente novamente.');}
-    if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
+    if ('serviceWorker' in navigator) {
+      const alreadyControlled = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!alreadyControlled || state.updateNoticeShown) return;
+        state.updateNoticeShown = true;
+        $('reloadAppButton').classList.remove('hidden');
+        showToast('Nova versão disponível. Toque em “Atualizar aplicativo” para recarregar.');
+      });
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   }
   window.addEventListener('DOMContentLoaded',init);
 })();

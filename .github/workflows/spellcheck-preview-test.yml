@@ -1,0 +1,92 @@
+name: Validação funcional e conformidade EPUB
+
+on:
+  push:
+    branches:
+      - feature/vero-ptbr-spellcheck
+      - feature/contextual-ocr-assist
+      - feature/page-layout-analysis
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium-e2e:
+    name: E2E no Chromium (dados sintéticos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar o código da branch
+        uses: actions/checkout@v7
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Preparar Java para EPUBCheck
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Validar sintaxe JavaScript
+        run: |
+          node --check app.js
+          node --check .github/tests/spellcheck-preview.mjs
+          node --check .github/tests/browser-smoke.mjs
+
+      - name: Instalar Playwright
+        run: npm install --no-save playwright@1.66.0
+
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Instalar EPUBCheck 5.4.0
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip \
+            --output /tmp/epubcheck.zip
+          mkdir -p /tmp/epubcheck
+          unzip -q /tmp/epubcheck.zip -d /tmp/epubcheck
+          EPUBCHECK_JAR="$(find /tmp/epubcheck -type f -name epubcheck.jar -print -quit)"
+          test -n "$EPUBCHECK_JAR"
+          echo "EPUBCHECK_JAR=$EPUBCHECK_JAR" >> "$GITHUB_ENV"
+
+      - name: Executar testes funcionais no Chromium
+        run: node .github/tests/spellcheck-preview.mjs
+
+      - name: Validar EPUB gerado com EPUBCheck
+        run: java -jar "$EPUBCHECK_JAR" /tmp/digitalizador-livros-generated.epub
+
+  browser-smoke:
+    name: Compatibilidade - ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - name: Baixar o código da branch
+        uses: actions/checkout@v7
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Instalar Playwright
+        run: npm install --no-save playwright@1.66.0
+
+      - name: Instalar navegador
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Testar inicialização, importação e persistência
+        run: PLAYWRIGHT_BROWSER=${{ matrix.browser }} node .github/tests/browser-smoke.mjs

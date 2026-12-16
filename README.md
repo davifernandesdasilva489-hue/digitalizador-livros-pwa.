@@ -1,16 +1,18 @@
-# Digitalizador de Livros — PWA de teste 0.1.0
+# Digitalizador de Livros — beta 0.4.7
 
-Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador, edição por página, organização por capítulo, exportação EPUB, impressão em PDF e backup local.
+Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
 ## Importante: o que esta versão é
 
 - É uma **PWA**, não um APK nativo da Play Store.
 - Não exige assinatura do Emergent nem hospedagem de backend.
-- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho.
+- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho. Os bytes das imagens são persistidos como `ArrayBuffer` para compatibilidade entre motores de navegador e convertidos em `Blob` ao abrir o projeto. As bibliotecas de processamento e os dados de idioma são baixados de CDNs públicas; fotos, PDFs e transcrições não são enviados a esses serviços.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
-- O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
-- PDF.js e JSZip também são carregados de CDNs públicas. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
-- A transcrição não é aprovada automaticamente. Compare cada página com a fotografia original; alertas são apenas sinais de revisão.
+- O OCR usa Tesseract.js 7.0.0 no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e o pacote de dados português `@tesseract.js-data/por` (4.0.0_best_int). O host antigo `tessdata.projectnaptha.com` foi descontinuado pelo projeto e não é mais utilizado. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
+- A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
+- PDF.js 6.5.438 e JSZip 3.10.2 também são carregados de CDNs públicas. A importação de PDF desativa explicitamente a avaliação de código do PDF.js (`isEvalSupported:false`) para reduzir risco de execução de JavaScript embutido em arquivos maliciosos. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
+- Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.
+- A conferência automática analisa a presença de imagem e texto, confiança do OCR e padrões suspeitos. Ela não comprova fidelidade da transcrição: compare cada página com a fotografia antes de registrar a revisão visual.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
 
 ## Como testar sem publicar
@@ -33,29 +35,43 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
+## Melhorias do OCR, layout e exportação — versão 0.4.7
+
+- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.
+- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.
+- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.
+- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
+- A saída de blocos do Tesseract é organizada em regiões, parágrafos e linhas com caixas delimitadoras na escala original da imagem. O painel permite alternar a camada exibida.
+- A análise é geométrica e limitada aos elementos de texto retornados pelo OCR; não reconhece nem classifica imagens, títulos, legendas, colunas editoriais ou ornamentos.
+
 ## Primeiro teste recomendado
 
 1. Crie um projeto de teste.
 2. Importe 2 ou 3 fotos nítidas de páginas, ou um PDF curto.
 3. Execute o OCR.
 4. Abra cada página, confira o texto com a imagem e edite o que for necessário.
-5. Preencha o fólio impresso e o nome do capítulo. Para testar capítulos diferentes, use títulos como `Três` e `Quatro`.
-6. Teste **Ordenar por fólio** quando todas as páginas tiverem números únicos.
+5. Informe o número impresso da página apenas se quiser guardar esse metadado; ele não é obrigatório para organizar.
+6. Use **Organizar automaticamente** para ordenar pelos nomes dos arquivos e pela sequência de origem do PDF.
 7. Gere um EPUB e use **Salvar PDF** para abrir a janela de impressão e escolher **Salvar como PDF**.
 8. Baixe também um backup JSON e guarde fora do navegador.
 
 ## Limitações conhecidas
 
-- A ordenação automática funciona apenas quando todas as páginas têm fólio numérico e único.
+- A organização automática usa nomes de arquivos em ordem natural e a sequência de origem do PDF. O número impresso da página é opcional e serve como metadado editorial, não é exigido para ordenar.
 - A divisão em capítulos é definida pelo campo de capítulo de cada página; ainda não há detector automático de abertura de capítulo.
 - A exportação PDF usa a função de impressão do navegador; selecione “Salvar como PDF” na caixa de impressão do Android/Chrome.
-- O EPUB gerado tem texto refluível e navegação básica por capítulo, mas ainda não passou pelo EPUBCheck nesta versão.
-- Não há armazenamento remoto. Se limpar os dados do navegador ou perder o aparelho sem backup, os projetos locais podem ser perdidos.
+- A exportação EPUB/PDF reúne os parágrafos das fotografias em fluxo contínuo por capítulo, sem inserir rótulos automáticos como “Captura 1” nem quebras artificiais entre fotos. A diagramação final depende do leitor EPUB ou das configurações de impressão.
+- O aplicativo informa quando uma nova versão do shell foi ativada e oferece um botão para recarregar. O cache do shell é versionado; dependências carregadas de CDNs continuam sujeitas à disponibilidade da rede.
+- O CI testa a abertura offline do shell no Chromium e a inicialização/persistência básica em Firefox e WebKit (motores de navegador; não equivalem a testes completos em iOS/Android físicos).
+- O CI valida um EPUB sintético gerado pela própria aplicação usando o EPUBCheck oficial. Isso verifica a estrutura do arquivo de teste, mas não substitui a inspeção de livros reais exportados pelo usuário em diferentes leitores.
+- O aplicativo solicita ao navegador armazenamento persistente quando a API está disponível e avisa quando a estimativa de quota se aproxima de 85%. A decisão de conceder persistência pertence ao navegador. Se limpar os dados do navegador ou perder o aparelho sem backup externo, os projetos locais podem ser perdidos.
 
 ## Componentes de terceiros
 
-- Tesseract.js 5 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
-- PDF.js 3.11.174: https://github.com/mozilla/pdf.js — Apache-2.0
-- JSZip 3.10.1: https://github.com/Stuk/jszip — MIT
+- Tesseract.js 7.0.0 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
+- PDF.js 6.5.438: https://github.com/mozilla/pdf.js — Apache-2.0
+- JSZip 3.10.2: https://github.com/Stuk/jszip — MIT
+- Typo.js: https://github.com/cfinke/Typo.js — BSD 3-Clause (código local em `vendor/typo/`)
+- VERO pt-BR: https://github.com/LibreOffice/dictionaries/tree/master/pt_BR — LGPLv3/MPL, arquivos baixados sob demanda de um commit fixado e armazenados no IndexedDB; consulte `THIRD-PARTY-NOTICES.md`.
 
-As bibliotecas são carregadas por CDN e não são copiadas para este pacote.
+Tesseract.js, PDF.js e JSZip continuam carregados por CDN. O mecanismo Typo.js está incluído localmente. Os arquivos do dicionário VERO são baixados sob demanda e guardados no aparelho. Não copie fotos, PDFs, backups ou transcrições de livros para o repositório público.

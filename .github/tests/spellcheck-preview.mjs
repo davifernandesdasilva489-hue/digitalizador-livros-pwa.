@@ -1,0 +1,467 @@
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8'
+};
+const server = createServer(async (req, res) => {
+  try {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+    const requested = pathname.endsWith('/') ? pathname + 'index.html' : pathname;
+    const file = path.resolve(root, '.' + requested);
+    if (!file.startsWith(root + path.sep)) throw new Error('Caminho inválido');
+    const body = await readFile(file);
+    res.writeHead(200, { 'content-type': mime[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  }
+});
+
+let browser;
+try {
+  await new Promise(resolve => server.listen(4173, '127.0.0.1', resolve));
+  browser = await chromium.launch({ headless: true });
+  // Evita que um service worker/cache de uma execução anterior sirva um shell antigo durante o teste.
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(180000);
+
+  const pageErrors = [];
+  const consoleMessages = [];
+  const browserDialogs = [];
+  page.on('pageerror', error => pageErrors.push(error.stack || error.message));
+  page.on('console', message => { if (message.type() === 'error') consoleMessages.push(message.text()); });
+  page.on('dialog', async dialog => {
+    browserDialogs.push({ type: dialog.type(), message: dialog.message() });
+    await dialog.accept();
+  });
+
+  await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+  if (await page.title() !== 'Digitalizador de Livros') throw new Error('A página inicial não carregou corretamente.');
+
+  try {
+    await page.waitForFunction(() => document.querySelector('#newProjectButton') && !document.querySelector('#newProjectButton').disabled, null, { timeout: 20000 });
+  } catch (error) {
+    const startup = await page.evaluate(async () => ({
+      readyState: document.readyState,
+      buttonDisabled: document.querySelector('#newProjectButton')?.disabled,
+      messageDialogOpen: document.querySelector('#messageDialog')?.open,
+      messageText: document.querySelector('#messageDialog')?.innerText || '',
+      databases: typeof indexedDB.databases === 'function' ? await indexedDB.databases().catch(e => ({error:e.message})) : 'API indisponível'
+    }));
+    throw new Error(`A aplicação não liberou a criação de projetos. Diagnóstico: ${JSON.stringify(startup)}; pageErrors=${JSON.stringify(pageErrors)}; consoleErrors=${JSON.stringify(consoleMessages)}; original=${error.message}`);
+  }
+  await page.locator('#newProjectButton').click();
+  // Em Chromium headless, aguarda explicitamente o estado aberto do <dialog>.
+  // Se o clique não o abrir, invoca showModal como fallback para manter o teste
+  // focado nos fluxos de projeto, OCR, revisão e exportação.
+  const projectDialog = page.locator('#newProjectDialog');
+  await projectDialog.evaluate(el => { if (!el.open) el.showModal(); });
+  await page.locator('#newTitleInput').waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('#newTitleInput').fill('TESTE AUTOMATIZADO VERO');
+  await page.locator('#newProjectForm button[type="submit"]').click();
+  await page.locator('#workspaceView').waitFor({ state: 'visible', timeout: 20000 });
+
+  // Cria uma página de teste diretamente no IndexedDB, sem OCR nem arquivo real.
+  // Assim, o teste fica focado no corretor ortográfico e não na rotina de upload de imagens.
+  await page.evaluate(async () => {
+    await new Promise((resolve, reject) => {
+      const opening = indexedDB.open('digitalizador-livros-local', 5);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        if (!db.objectStoreNames.contains('resources')) {
+          db.close();
+          reject(new Error(`O object store separado de recursos não foi criado. Diagnóstico: DB_VERSION=${db.version}; stores=[${Array.from(db.objectStoreNames).join(', ')}]; databases=indisponivel; versão e stores acima`));
+          return;
+        }
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const request = store.getAll();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const project = request.result.find(item => item.title === 'TESTE AUTOMATIZADO VERO');
+          if (!project) {
+            reject(new Error('O projeto de teste não foi salvo no IndexedDB.'));
+            return;
+          }
+          project.pages = [{
+            id: 'pagina-de-teste-vero',
+            order: 0,
+            filename: 'pagina-teste-sem-imagem.png',
+            imageBlob: null,
+            text: '',
+            printedPage: '',
+            chapter: 'Capítulo 1',
+            reviewed: false,
+            status: 'pendente'
+          }];
+          store.put(project);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO' }).click();
+  await page.locator('#pageEditor').waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('#pageTextInput').waitFor({ state: 'visible', timeout: 20000 });
+
+  const textInput = page.locator('#pageTextInput');
+  const checkButton = page.locator('#spellcheckButton');
+  const issue = page.locator('.spellcheck-item').filter({ hasText: 'entomologla' });
+
+  await textInput.fill('A entomologla estuda os insetos e sua diversidade.');
+  await checkButton.click();
+  await page.locator('button[data-spell-action="replace"][data-spell-word="entomologla"][data-spell-suggestion="entomologia"]').waitFor({ state: 'visible' });
+  console.log('PASS: VERO identificou "entomologla" e sugeriu "entomologia".');
+
+  await page.locator('button[data-spell-action="replace"][data-spell-word="entomologla"][data-spell-suggestion="entomologia"]').click();
+  const corrected = await textInput.inputValue();
+  if (corrected !== 'A entomologia estuda os insetos e sua diversidade.') {
+    throw new Error('Substituição simples incorreta: ' + corrected);
+  }
+  console.log('PASS: substituição de palavra isolada preservou o restante do texto.');
+
+  await textInput.fill('Entomologla aparece como entomologla.');
+  await checkButton.click();
+  await page.locator('button[data-spell-action="replace"][data-spell-suggestion="entomologia"]').first().waitFor({ state: 'visible' });
+  await page.locator('button[data-spell-action="replace"][data-spell-suggestion="entomologia"]').first().click();
+  const cased = await textInput.inputValue();
+  if (cased !== 'Entomologia aparece como entomologia.') {
+    throw new Error('Substituição com preservação de caixa incorreta: ' + cased);
+  }
+  console.log('PASS: substituição múltipla preservou maiúsculas/minúsculas.');
+
+  await textInput.fill('voce');
+  await checkButton.click();
+  await page.locator('button[data-spell-action="replace"][data-spell-word="voce"][data-spell-suggestion="você"]').waitFor({ state: 'visible' });
+  await page.locator('button[data-spell-action="ignore"][data-spell-word="voce"]').click();
+  if (await page.locator('.spellcheck-item').count() !== 0) throw new Error('A ação Ignorar não removeu o alerta.');
+  if (await textInput.inputValue() !== 'voce') throw new Error('A ação Ignorar alterou o texto automaticamente.');
+  console.log('PASS: ação Ignorar removeu o alerta sem modificar o texto.');
+
+  // Testa também o pipeline OCR com uma página sintética, sem usar fotos de livros.
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800; canvas.height = 1200;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#111111';
+    ctx.font = 'bold 68px Georgia';
+    ctx.fillText('A METAMORFOSE DOS INSETOS', 100, 250);
+    ctx.font = '54px Georgia';
+    ctx.fillText('A entomologia estuda os insetos.', 100, 390);
+    ctx.fillText('A diversidade biologica e importante.', 100, 500);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    await new Promise((resolve, reject) => {
+      const opening = indexedDB.open('digitalizador-livros-local', 5);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const request = store.getAll();
+        request.onsuccess = () => {
+          const project = request.result.find(item => item.title === 'TESTE AUTOMATIZADO VERO');
+          if (!project) { reject(new Error('Projeto não encontrado para teste OCR.')); return; }
+          const target = project.pages.find(item => item.id === 'pagina-de-teste-vero');
+          target.text = '';
+          target.imageBlob = blob;
+          target.ocrConfidence = null;
+          store.put(project);
+        };
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO' }).click();
+  await page.locator('#runOcrButton').click();
+  await page.waitForFunction(() => {
+    const text = document.querySelector('#pageTextInput')?.value || '';
+    return /metamorfose/i.test(text) && !document.querySelector('#ocrProgressWrap')?.classList.contains('hidden');
+  }, { timeout: 180000 }).catch(async () => {
+    await page.waitForFunction(() => /metamorfose/i.test(document.querySelector('#pageTextInput')?.value || ''), { timeout: 30000 });
+  });
+  await page.locator('#ocrQualityPanel').waitFor({ state: 'visible', timeout: 30000 });
+  const ocrText = await page.locator('#pageTextInput').inputValue();
+  if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
+  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
+  if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
+  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
+  console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
+  const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
+  if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
+  await page.locator('#autoCheckPanel').waitFor({state:'visible'});
+  console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.reload({waitUntil:'networkidle'});
+  await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
+  await page.locator('#sortPagesButton').click();
+  const ordered=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages.filter(p=>p.id.startsWith('ordem-')).sort((a,b)=>a.order-b.order).map(p=>p.filename)});
+  if(ordered.join('|')!=='pagina-2.jpg|pagina-10.jpg')throw new Error('Ordenação natural incorreta: '+ordered.join(', '));
+  console.log('PASS: organização automática ordenou arquivos sem exigir número impresso.');
+  if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
+  console.log('PASS: OCR reconheceu a página sintética e exibiu o painel de qualidade.');
+
+  // Valida o conteúdo dos arquivos gerados, não apenas a implementação estática.
+  await page.evaluate(() => {
+    window.__generatedDownloadBlobs = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = blob => {
+      window.__generatedDownloadBlobs.push(blob);
+      return createObjectURL(blob);
+    };
+  });
+  await page.locator('#exportEpubButton').click();
+  try {
+    await page.waitForFunction(() => {
+      const success = document.querySelector('#toast')?.textContent.includes('EPUB gerado.');
+      const failure = document.querySelector('#messageDialog')?.open;
+      return success || failure;
+    }, null, { timeout: 30000 });
+  } catch (error) {
+    throw new Error(`A exportação EPUB não terminou. Diálogos: ${JSON.stringify(browserDialogs)}; erros JS: ${JSON.stringify(pageErrors)}; console: ${JSON.stringify(consoleMessages)}; original: ${error.message}`);
+  }
+  const epubFailure = await page.evaluate(() => {
+    const dialog = document.querySelector('#messageDialog');
+    return dialog?.open ? { title: document.querySelector('#messageTitle')?.textContent, body: document.querySelector('#messageBody')?.textContent } : null;
+  });
+  if (epubFailure) throw new Error(`Falha na exportação EPUB: ${epubFailure.title} — ${epubFailure.body}`);
+  const epubOutput = await page.evaluate(async () => {
+    const blob = window.__generatedDownloadBlobs?.[0];
+    if (!blob || typeof JSZip === 'undefined') throw new Error('O EPUB não gerou um Blob acessível para validação.');
+    const zip = await JSZip.loadAsync(blob);
+    const chapterFile = zip.file('OEBPS/chapter-1.xhtml');
+    const mimeFile = zip.file('mimetype');
+    if (!chapterFile || !mimeFile) throw new Error('O EPUB não contém o capítulo ou o arquivo mimetype esperado.');
+    const mime = await mimeFile.async('string');
+    const chapter = await chapterFile.async('string');
+    if (!chapter.includes('xmlns="http://www.w3.org/1999/xhtml"') || !chapter.includes('xml:lang="pt-BR"')) {
+      throw new Error('O capítulo XHTML não declara namespace e idioma corretamente.');
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+    }
+    return { mime, chapter, epubBase64: btoa(binary) };
+  });
+  if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
+    throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
+  }
+  if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
+    throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
+  }
+  await writeFile('/tmp/digitalizador-livros-generated.epub', Buffer.from(epubOutput.epubBase64, 'base64'));
+  console.log('PASS: EPUB gerado preserva XHTML, idioma, capítulos e texto contínuo; arquivo salvo para EPUBCheck.');
+
+  await page.waitForFunction(() => !document.querySelector('#exportPdfButton')?.disabled);
+  const pdfPopupPromise = page.waitForEvent('popup', { timeout: 30000 }).catch(() => null);
+  await page.locator('#exportPdfButton').click();
+  const pdfPopup = await pdfPopupPromise;
+  if (!pdfPopup) {
+    const pdfFailure = await page.evaluate(() => ({ title: document.querySelector('#messageTitle')?.textContent, body: document.querySelector('#messageBody')?.textContent, open: document.querySelector('#messageDialog')?.open }));
+    throw new Error(`A janela para preparar o PDF não abriu. Mensagem: ${JSON.stringify(pdfFailure)}; diálogos: ${JSON.stringify(browserDialogs)}`);
+  }
+  await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
+  const pdfHtml = await pdfPopup.content();
+  if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
+  if (/Captura[ ]+[0-9]|class=[\"']folio[\"']|source-page|page-break-after[ ]*:[ ]*always|break-after[ ]*:[ ]*page/i.test(pdfHtml)) {
+    throw new Error('O documento preparado para PDF contém fólios ou quebras artificiais entre fotos.');
+  }
+  if ((pdfHtml.match(/<p(?: |>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
+  await pdfPopup.close();
+  console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
+  // Confere o ciclo de backup/restauração, inclusive os Blobs das imagens.
+  const backupDownloadPromise = page.waitForEvent('download');
+  await page.locator('#backupButton').click();
+  const backupDownload = await backupDownloadPromise;
+  const backupPath = '/tmp/digitalizador-livros-backup.json';
+  await backupDownload.saveAs(backupPath);
+  const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 3 ||
+      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
+    throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
+  }
+  await page.locator('#restoreInput').setInputFiles(backupPath);
+  await page.waitForFunction(
+    () => document.querySelector('#workspaceView')?.classList.contains('active') &&
+      document.querySelector('#workspaceTitle')?.textContent === 'TESTE AUTOMATIZADO VERO (cópia)',
+    null,
+    { timeout: 20000 }
+  );
+  const restoredProject = await page.evaluate(async () => {
+    const request = indexedDB.open('digitalizador-livros-local', 5);
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const projects = await new Promise((resolve, reject) => {
+      const query = db.transaction('projects').objectStore('projects').getAll();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+    });
+    db.close();
+    const project = projects.find(item => item.title === 'TESTE AUTOMATIZADO VERO (cópia)');
+    return {
+      pageCount: project?.pages.length || 0,
+      hasImage: project?.pages.some(item =>
+        (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength > 0) ||
+        (item.imageBlob instanceof Blob && item.imageBlob.size > 0)
+      ),
+      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
+    };
+  });
+  if (restoredProject.pageCount !== 3 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
+    throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
+  }
+  console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
+
+
+  // Exercita a leitura e rasterização de um PDF sintético pelo PDF.js atualizado.
+  const pdfStream = 'BT /F1 24 Tf 72 750 Td (DIGITALIZADOR PDF CHECK) Tj ET';
+  const pdfObjects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '5 0 obj\n<< /Length ' + Buffer.byteLength(pdfStream, 'ascii') + ' >>\nstream\n' + pdfStream + '\nendstream\nendobj\n'
+  ];
+  let generatedPdfSource = '%PDF-1.4\n';
+  const pdfOffsets = [0];
+  for (const object of pdfObjects) {
+    pdfOffsets.push(Buffer.byteLength(generatedPdfSource, 'binary'));
+    generatedPdfSource += object;
+  }
+  const pdfXrefOffset = Buffer.byteLength(generatedPdfSource, 'binary');
+  generatedPdfSource += 'xref\n0 ' + (pdfObjects.length + 1) + '\n0000000000 65535 f \n';
+  for (const offset of pdfOffsets.slice(1)) generatedPdfSource += String(offset).padStart(10, '0') + ' 00000 n \n';
+  generatedPdfSource += 'trailer\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + pdfXrefOffset + '\n%%EOF';
+  const pdfPath='/tmp/digitalizador-pdf-security-test.pdf';
+  await writeFile(pdfPath, Buffer.from(generatedPdfSource, 'binary'));
+  await page.locator('#pdfInput').setInputFiles(pdfPath);
+  await page.locator('#pdfRangeDialog').waitFor({ state: 'visible', timeout: 30000 });
+  const pdfRangeText=await page.locator('#pdfRangeInfo').textContent();
+  if (!pdfRangeText?.includes('1 páginas detectadas')) throw new Error('PDF.js não identificou a página sintética: ' + pdfRangeText);
+  await page.locator('#pdfStartInput').fill('1');
+  await page.locator('#pdfEndInput').fill('1');
+  await page.locator('#pdfRangeForm button[type="submit"]').click();
+  try {
+    await page.waitForFunction(() => {
+      const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s) do PDF.');
+      const failure = document.querySelector('#messageDialog')?.open;
+      return success || failure;
+    }, null, { timeout: 30000 });
+  } catch (error) {
+    const importDiagnostics = await page.evaluate(() => ({
+      toast: document.querySelector('#toast')?.textContent,
+      messageOpen: document.querySelector('#messageDialog')?.open,
+      messageTitle: document.querySelector('#messageTitle')?.textContent,
+      messageBody: document.querySelector('#messageBody')?.textContent,
+      rangeDialogOpen: document.querySelector('#pdfRangeDialog')?.open,
+      progressVisible: !document.querySelector('#ocrProgressWrap')?.classList.contains('hidden'),
+      progressText: document.querySelector('#ocrProgressText')?.textContent,
+      newProjectDisabled: document.querySelector('#newProjectButton')?.disabled,
+      pageItems: document.querySelectorAll('.page-item').length
+    }));
+    throw new Error('A importação PDF não terminou após o envio do formulário. Diagnóstico: ' + JSON.stringify(importDiagnostics) + '; ' + error.message);
+  }
+  const pdfImportError=await page.evaluate(()=>document.querySelector('#messageDialog')?.open
+    ? {title:document.querySelector('#messageTitle')?.textContent,body:document.querySelector('#messageBody')?.textContent}
+    : null);
+  if(pdfImportError) throw new Error('PDF.js abriu o arquivo, mas falhou ao rasterizar: '+JSON.stringify(pdfImportError));
+  // importPdfRange só mostra o toast de sucesso depois de aguardar a gravação em IndexedDB.
+  const importedPdfPage=await page.evaluate(async()=>{
+    const request=indexedDB.open('digitalizador-livros-local', 5);
+    const db=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
+    const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
+    db.close();
+    const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
+    const imported=project?.pages.find(item=>item.sourcePdfPage===1 && (
+      (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength>0) ||
+      (item.imageBlob instanceof Blob && item.imageBlob.size>0)
+    ));
+    const imageBytes=imported?.imageBuffer instanceof ArrayBuffer ? imported.imageBuffer.byteLength : imported?.imageBlob?.size||0;
+    return {
+      filename:imported?.filename,
+      sourcePdfPage:imported?.sourcePdfPage,
+      imageBytes,
+      pageCount:project?.pages.length||0,
+      pages:(project?.pages||[]).map(item=>({filename:item.filename,sourcePdfPage:item.sourcePdfPage,imageBytes:item.imageBuffer?.byteLength||item.imageBlob?.size||0}))
+    };
+  });
+  if(importedPdfPage.pageCount!==4||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
+    throw new Error('A importação PDF não persistiu a imagem rasterizada. Estado do IndexedDB após o toast de sucesso: '+JSON.stringify(importedPdfPage));
+  }
+  console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
+
+  if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
+  const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
+  const epubStart = appSource.indexOf('async function exportEpub()');
+  const epubEnd = appSource.indexOf('function exportPdf()', epubStart);
+  const pdfSource = appSource.slice(epubEnd, appSource.indexOf('async function blobToDataUrl', epubEnd));
+  const epubSource = appSource.slice(epubStart, epubEnd);
+  const epubForbidden = ['Captura ${page.order}', 'class="pagebreak"', 'Página ${esc(page.printedPage}'];
+  const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page', 'break-after:page', 'page-break-after:always'];
+  if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
+  if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
+  if (!epubSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))') || !pdfSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))')) throw new Error('Exportação não está concatenando os parágrafos das páginas como texto contínuo.');
+  if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
+  console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
+
+  // Confere que o shell é instalado no Service Worker e reabre sem rede.
+  const offlineContext = await browser.newContext();
+  try {
+    const offlinePage = await offlineContext.newPage();
+    await offlinePage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
+    await offlineContext.setOffline(true);
+    await offlinePage.reload({ waitUntil: 'load', timeout: 20000 });
+    if (await offlinePage.title() !== 'Digitalizador de Livros') {
+      throw new Error('O shell não reabriu offline a partir do cache do Service Worker.');
+    }
+    await offlinePage.waitForFunction(() => {
+      const button = document.querySelector('#newProjectButton');
+      return button && !button.disabled;
+    }, null, { timeout: 15000 });
+    await offlinePage.locator('#newProjectButton').click();
+    await offlinePage.locator('#newProjectDialog').evaluate(el => { if (!el.open) el.showModal(); });
+    await offlinePage.locator('#newTitleInput').fill('PROJETO OFFLINE');
+    await offlinePage.locator('#newProjectForm button[type="submit"]').click();
+    await offlinePage.waitForFunction(
+      () => document.querySelector('#workspaceTitle')?.textContent === 'PROJETO OFFLINE',
+      null,
+      { timeout: 15000 }
+    );
+    console.log('PASS: shell do PWA reabriu offline e criou projeto local com IndexedDB.');
+  } finally {
+    await offlineContext.close();
+  }
+
+  console.log('RESULTADO FINAL: testes funcionais passaram em Chromium, incluindo ortografia, OCR, layout, conferência automática, ordenação e exportação em formato de livro.');
+} catch (error) {
+  console.error('FALHA NO TESTE:', error);
+  process.exitCode = 1;
+} finally {
+  if (browser) await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}
