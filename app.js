@@ -612,7 +612,7 @@
   function stripLeadingCaptureMarker(text) {
     // Remove apenas um rótulo isolado no início da transcrição; nunca altera o texto salvo.
     // Rótulos antigos da interface podem ter sido copiados para o OCR em versões anteriores.
-    return String(text || '').replace(/^\\uFEFF?\\s*Captura\\s+\\d+\\s*(?:\\r?\\n)+/iu, '');
+    return String(text || '').replace(/^\uFEFF?\s*Captura\s+\d+\s*(?:\r?\n)+/iu, '');
   }
   function pageExportParagraphs(page) {
     const cleanText = stripLeadingCaptureMarker(page?.text);
@@ -621,9 +621,9 @@
     const detected = (layout?.paragraphs || [])
       .filter(item => item?.bbox && [item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
         && item.bbox.x1 > item.bbox.x0 && item.bbox.y1 > item.bbox.y0)
-      .map(item => String(item.text || '').trim().replace(/\\s*\\n\\s*/g,' '))
+      .map(item => String(item.text || '').trim().replace(/\s*\n\s*/g,' '))
       .filter(Boolean);
-    if (/^Captura\\s+\\d+$/iu.test(detected[0] || '')) detected.shift();
+    if (/^Captura\s+\d+$/iu.test(detected[0] || '')) detected.shift();
     if (!detected.length) return fallback;
 
     // Use geometry only while its OCR text still matches the editable transcript.
