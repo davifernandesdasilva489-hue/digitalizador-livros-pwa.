@@ -2,7 +2,7 @@
   'use strict';
 
   const DB_NAME = 'digitalizador-livros-local';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const STORE = 'projects';
   const RESOURCE_STORE = 'resources';
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
