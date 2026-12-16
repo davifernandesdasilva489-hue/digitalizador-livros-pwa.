@@ -460,8 +460,30 @@ try {
     await offlinePage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
     await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
     await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
+    // Exercita o cache de uma dependência CDN real, não apenas o shell local.
+    const dependencyUrl = 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/package.json';
+    const onlineDependency = await offlinePage.evaluate(async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Não foi possível baixar o recurso de teste online: HTTP ' + response.status);
+      const body = await response.text();
+      const cache = await caches.open('digitalizador-processing-assets-v1');
+      const stored = await cache.match(url);
+      return { body, stored: Boolean(stored) };
+    }, dependencyUrl);
+    if (!onlineDependency.stored || !onlineDependency.body.includes('"name"')) {
+      throw new Error('A dependência CDN não foi guardada no cache de processamento.');
+    }
     await offlineContext.setOffline(true);
     await offlinePage.reload({ waitUntil: 'load', timeout: 20000 });
+    const offlineDependency = await offlinePage.evaluate(async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Resposta CDN indisponível offline: HTTP ' + response.status);
+      return response.text();
+    }, dependencyUrl);
+    if (offlineDependency !== onlineDependency.body) {
+      throw new Error('A resposta da dependência CDN offline difere da cópia armazenada.');
+    }
+    console.log('PASS: uma dependência CDN versionada foi armazenada e reutilizada sem rede.');
     if (await offlinePage.title() !== 'Digitalizador de Livros') {
       throw new Error('O shell não reabriu offline a partir do cache do Service Worker.');
     }
