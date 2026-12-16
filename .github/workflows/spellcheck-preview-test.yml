@@ -1,4 +1,4 @@
-name: Teste funcional da revisão ortográfica
+name: Validação funcional e conformidade EPUB
 
 on:
   push:
@@ -18,17 +18,24 @@ permissions:
 
 jobs:
   chromium-e2e:
-    name: Testes reais no Chromium
+    name: E2E no Chromium (dados sintéticos)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Baixar o código da branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Preparar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Preparar Java para EPUBCheck
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: Validar sintaxe JavaScript
         run: |
@@ -36,10 +43,24 @@ jobs:
           node --check .github/tests/spellcheck-preview.mjs
 
       - name: Instalar Playwright
-        run: npm install --no-save playwright
+        run: npm install --no-save playwright@1.66.0
 
       - name: Instalar Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Executar testes da prévia
+      - name: Instalar EPUBCheck 5.4.0
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip \
+            --output /tmp/epubcheck.zip
+          mkdir -p /tmp/epubcheck
+          unzip -q /tmp/epubcheck.zip -d /tmp/epubcheck
+          EPUBCHECK_JAR="$(find /tmp/epubcheck -type f -name epubcheck.jar -print -quit)"
+          test -n "$EPUBCHECK_JAR"
+          echo "EPUBCHECK_JAR=$EPUBCHECK_JAR" >> "$GITHUB_ENV"
+
+      - name: Executar testes funcionais no Chromium
         run: node .github/tests/spellcheck-preview.mjs
+
+      - name: Validar EPUB gerado com EPUBCheck
+        run: java -jar "$EPUBCHECK_JAR" /tmp/digitalizador-livros-generated.epub
