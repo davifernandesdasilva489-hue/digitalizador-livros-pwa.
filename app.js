@@ -268,13 +268,10 @@
     const visualPanel=$('visualPreservationPanel');
     visualPanel.classList.toggle('hidden',!page.imageBlob);
     const visualStatus=$('visualPreservationStatus');
-    if(page.visualRecognition?.kind==='visual-only'){
-      visualStatus.textContent='O OCR não encontrou texto legível. Esta página será tratada como conteúdo visual e preservada integralmente, sem ser descartada.';
-    } else if(page.visualRecognition?.kind==='text-plus-original'){
-      visualStatus.textContent='Texto reconhecido. A imagem original também será preservada para conferir logotipos, vinhetas, ilustrações, ornamentos e paginação da edição.';
-    } else {
-      visualStatus.textContent='A fotografia original está guardada. O OCR ainda não foi executado; a imagem poderá ser preservada junto da transcrição.';
-    }
+    visualStatus.textContent=page.visualAnalysis
+      ?'A imagem original está preservada. As regiões candidatas são recortes sugeridos pelo contraste e precisam ser revisadas antes da exportação.'
+      :'A imagem original está preservada. Execute a análise de elementos gráficos para localizar possíveis ilustrações, logotipos, vinhetas e ornamentos.';
+    renderVisualRegionPanel(page).catch(error=>console.warn('Não foi possível mostrar os recortes visuais:',error));
     const qualityPanel = $('ocrQualityPanel');
     const qualityStatus = $('ocrQualityStatus');
     const lowWords = $('ocrLowConfidenceWords');
@@ -492,7 +489,7 @@
   }
   function setBusy(value) {
     state.busy=value;
-    ['runOcrButton','sortPagesButton','exportEpubButton','exportPdfButton','exportHybridEpubButton','exportFacsimilePdfButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
+    ['runOcrButton','sortPagesButton','analyseVisualsButton','detectVisualRegionsButton','exportEpubButton','exportPdfButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
   }
   async function getOcrWorker() {
     if (state.worker) return state.worker;
@@ -631,6 +628,17 @@
       return {regions,imageWidth:originalWidth,imageHeight:originalHeight,detectedAt:Date.now(),method:'adaptive-contrast-v1',candidateCount:regions.length};
     }finally{bitmap.close();}
   }
+  async function detectSelectedVisualRegions() {
+    const page=selectedPage();if(!page?.imageBlob)return showToast('Selecione uma página com imagem.');
+    const button=$('detectVisualRegionsButton');button.disabled=true;button.textContent='Analisando…';
+    try{
+      const result=await detectEditorialVisualRegions(page);
+      page.visualRegions=result.regions;page.visualAnalysis={method:result.method,detectedAt:result.detectedAt,candidateCount:result.candidateCount};
+      await saveProject();renderPageLayout(page);await renderVisualRegionPanel(page);
+      showToast(result.regions.length+' região(ões) visual(is) sugerida(s). Revise os recortes.');
+    }catch(error){showMessage('Falha na análise visual',error.message||String(error));}
+    finally{button.disabled=false;button.textContent='Analisar esta página';}
+  }
   async function analyzeAllVisualPages() {
     const project=state.activeProject;if(!project)return;
     const pages=pageOrder(project).filter(page=>page.imageBlob);
@@ -697,9 +705,9 @@
   function renderPageLayout(page) {
     const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout;
     const ok=!!(layout?.imageWidth&&layout?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
-    const layer=$('layoutLayerSelect').value||'blocks',items=layout[layer]||[],colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e'},ns='http://www.w3.org/2000/svg';
+    const layer=$('layoutLayerSelect').value||'blocks',items=layer==='visual'?(page.visualRegions||[]):(layout[layer]||[]),colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visual:'#f39a55'},ns='http://www.w3.org/2000/svg';
     items.forEach((item,i)=>{const r=document.createElementNS(ns,'rect'),b=item.bbox;r.setAttribute('x',b.x0);r.setAttribute('y',b.y0);r.setAttribute('width',b.x1-b.x0);r.setAttribute('height',b.y1-b.y0);r.setAttribute('fill',colors[layer]);r.setAttribute('fill-opacity','.08');r.setAttribute('stroke',colors[layer]);r.setAttribute('stroke-width','3');r.setAttribute('vector-effect','non-scaling-stroke');r.dataset.layoutIndex=String(i+1);overlay.appendChild(r);});
-    $('layoutSummary').textContent=`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR. Análise geométrica, sem classificação editorial.`;
+    $('layoutSummary').textContent=layer==='visual'?`${items.length} região(ões) candidata(s) de elementos gráficos. Revise os recortes abaixo antes de exportar.`:`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR.`;
     const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
   }
   function lowConfidenceWords(data) {
@@ -1007,7 +1015,7 @@
     $('spellcheckButton').addEventListener('click',runSpellingReview);
     $('spellcheckPanel').addEventListener('click',event=>{handleSpellcheckAction(event).catch(error=>showMessage('Não foi possível aplicar a sugestão',error.message||String(error)));});
     $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);
-    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);$('exportHybridEpubButton').addEventListener('click',exportHybridEpub);$('exportFacsimilePdfButton').addEventListener('click',exportFacsimilePdf);
+    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);$('analyseVisualsButton').addEventListener('click',analyzeAllVisualPages);$('detectVisualRegionsButton').addEventListener('click',detectSelectedVisualRegions);
     $('backupButton').addEventListener('click',exportBackup);$('restoreInput').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{await restoreBackup(file);}catch(error){showMessage('Falha ao restaurar backup',error.message||String(error));}});
     $('deleteProjectButton').addEventListener('click',deleteCurrentProject);
     $('closeMessageButton').addEventListener('click',()=>$('messageDialog').close());$('confirmMessageButton').addEventListener('click',()=>$('messageDialog').close());
