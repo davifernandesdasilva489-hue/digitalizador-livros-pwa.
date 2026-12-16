@@ -39,6 +39,7 @@ jobs:
       - name: Validar sintaxe JavaScript
         run: |
           node --check app.js
+          node --check sw.js
           node --check .github/tests/spellcheck-preview.mjs
           node --check .github/tests/browser-smoke.mjs
 
