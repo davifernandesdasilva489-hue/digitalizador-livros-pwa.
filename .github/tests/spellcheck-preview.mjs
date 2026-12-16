@@ -249,6 +249,7 @@ try {
   if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
   const originalX0=Number(await page.locator('#visualRegionX0').inputValue());
   await page.locator('#visualRegionX0').fill(String(originalX0+5));
+  await page.locator('#visualRegionX0').dispatchEvent('change');
   await page.locator('#saveVisualRegionButton').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
   const adjustedRegion=await page.evaluate(async id=>{
