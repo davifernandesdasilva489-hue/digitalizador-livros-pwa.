@@ -4,13 +4,13 @@ const ASSET_CACHE_NAME = 'digitalizador-processing-assets-v1';
 // Somente dependências públicas, com versões/commits fixados no app.js.
 // O cache separado sobrevive às atualizações do shell.
 const PINNED_PROCESSING_ASSETS = [
-  /^https:\/\/cdn\\.jsdelivr\\.net\/npm\/tesseract\\.js@7\\.0\\.0\//,
-  /^https:\/\/cdn\\.jsdelivr\\.net\/npm\/tesseract\\.js-core@7\\.0\\.0\//,
-  /^https:\/\/cdn\\.jsdelivr\\.net\/npm\/@tesseract\\.js-data\/por@1\\.0\\.0\//,
-  /^https:\/\/cdn\\.jsdelivr\\.net\/npm\/jszip@3\\.10\\.2\//,
-  /^https:\/\/cdnjs\\.cloudflare\\.com\/ajax\/libs\/pdf\\.js\/6\\.5\\.438\//,
-  /^https:\/\/cdn\\.jsdelivr\\.net\/gh\/LibreOffice\/dictionaries@5cf23af85b47be6e398add826da1a02175be4238\/pt_BR\//,
-  /^https:\/\/raw\\.githubusercontent\\.com\/LibreOffice\/dictionaries\/5cf23af85b47be6e398add826da1a02175be4238\/pt_BR\//
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@7\.0\.0\//,
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js-core@7\.0\.0\//,
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/@tesseract\.js-data\/por@1\.0\.0\//,
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/jszip@3\.10\.2\//,
+  /^https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js\/6\.5\.438\//,
+  /^https:\/\/cdn\.jsdelivr\.net\/gh\/LibreOffice\/dictionaries@5cf23af85b47be6e398add826da1a02175be4238\/pt_BR\//,
+  /^https:\/\/raw\.githubusercontent\.com\/LibreOffice\/dictionaries\/5cf23af85b47be6e398add826da1a02175be4238\/pt_BR\//
 ];
 
 function isPinnedProcessingAsset(url) {
