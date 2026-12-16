@@ -373,39 +373,7 @@ try {
   console.log('PASS: PDF fac-símile preparou uma imagem original por página, sem deformar as proporções.');
 
 
-  await page.waitForFunction(() => !document.querySelector('#exportHybridEpubButton')?.disabled);
-  const hybridDownloadPromise=page.waitForEvent('download',{timeout:30000});
-  await page.locator('#exportHybridEpubButton').click();
-  const hybridDownload=await hybridDownloadPromise;
-  const hybridPath=await hybridDownload.path();
-  const hybridBytes=await readFile(hybridPath);
-  const hybridInfo=await page.evaluate(async base64=>{
-    const binary=atob(base64),bytes=new Uint8Array(binary.length);
-    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-    const zip=await JSZip.loadAsync(bytes);
-    const files=Object.keys(zip.files);
-    const images=files.filter(name=>name.startsWith('OEBPS/images/'));
-    const chapter=await zip.file('OEBPS/chapter-1.xhtml').async('string');
-    return {images,hasSourceLink:chapter.includes('Abrir imagem original da página'),hasVisualFigure:chapter.includes('class="visual-page"'),hasText:chapter.includes('METAMORFOSE')};
-  },hybridBytes.toString('base64'));
-  if(hybridInfo.images.length<4||!hybridInfo.hasSourceLink||!hybridInfo.hasVisualFigure||!hybridInfo.hasText)throw new Error('EPUB híbrido não preservou imagens originais e transcrições: '+JSON.stringify(hybridInfo));
-  await writeFile('/tmp/digitalizador-livros-hybrid.epub',hybridBytes);
-  console.log('PASS: EPUB híbrido incorporou imagens da edição, links para páginas mistas e vinheta de página sem texto.');
 
-  const facsimilePopupPromise=page.waitForEvent('popup',{timeout:30000}).catch(()=>null);
-  await page.locator('#exportFacsimilePdfButton').click();
-  const facsimilePopup=await facsimilePopupPromise;
-  if(!facsimilePopup)throw new Error('A janela para preparar PDF fac-símile não abriu.');
-  await facsimilePopup.waitForFunction(()=>document.querySelectorAll('.scan-page img').length>=4,null,{timeout:30000});
-  const facsimileCheck=await facsimilePopup.evaluate(()=>({
-    count:document.querySelectorAll('.scan-page img').length,
-    allOriginals:[...document.querySelectorAll('.scan-page img')].every(img=>img.src.startsWith('data:image/')),
-    contain:getComputedStyle(document.querySelector('.scan-page img')).objectFit,
-    pageBreak:getComputedStyle(document.querySelector('.scan-page')).breakAfter
-  }));
-  if(facsimileCheck.count<4||!facsimileCheck.allOriginals||facsimileCheck.contain!=='contain')throw new Error('PDF fac-símile não preservou as imagens e proporções originais: '+JSON.stringify(facsimileCheck));
-  await facsimilePopup.close();
-  console.log('PASS: PDF fac-símile preparou uma imagem original por página, mantendo proporções e desenhos.');
 
   // Confere o ciclo de backup/restauração, inclusive os Blobs das imagens.
   const backupDownloadPromise = page.waitForEvent('download');
