@@ -122,7 +122,10 @@ try {
     db.close();
     const project = projects.find(item => item.title === 'TESTE DE COMPATIBILIDADE');
     const page = project?.pages[0];
-    return Boolean(project && page?.imageBlob instanceof Blob && page.imageBlob.size > 0);
+    return Boolean(project && (
+      (page?.imageBuffer instanceof ArrayBuffer && page.imageBuffer.byteLength > 0) ||
+      (page?.imageBlob instanceof Blob && page.imageBlob.size > 0)
+    ));
   });
   if (!persisted) throw new Error('A página com imagem não persistiu no IndexedDB após recarregar.');
   if (pageErrors.length) throw new Error('Erros JavaScript: ' + pageErrors.join(' | '));
