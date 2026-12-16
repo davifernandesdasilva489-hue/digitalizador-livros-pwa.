@@ -1,0 +1,99 @@
+import { chromium, firefox, webkit } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const browserName = process.env.PLAYWRIGHT_BROWSER || 'firefox';
+const browserTypes = { chromium, firefox, webkit };
+const browserType = browserTypes[browserName];
+if (!browserType) throw new Error('Navegador não suportado: ' + browserName);
+
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8'
+};
+const server = createServer(async (req, res) => {
+  try {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+    const requested = pathname.endsWith('/') ? pathname + 'index.html' : pathname;
+    const file = path.resolve(root, '.' + requested);
+    if (!file.startsWith(root + path.sep)) throw new Error('Caminho inválido');
+    const body = await readFile(file);
+    res.writeHead(200, { 'content-type': mime[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  }
+});
+
+let browser;
+try {
+  await new Promise(resolve => server.listen(4174, '127.0.0.1', resolve));
+  browser = await browserType.launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto('http://127.0.0.1:4174/', { waitUntil: 'networkidle' });
+  if (await page.title() !== 'Digitalizador de Livros') throw new Error('Título da aplicação não foi carregado.');
+  await page.waitForFunction(() => {
+    const button = document.querySelector('#newProjectButton');
+    return button && !button.disabled;
+  }, null, { timeout: 15000 });
+  await page.locator('#newProjectButton').click();
+  await page.locator('#newProjectDialog').evaluate(el => { if (!el.open) el.showModal(); });
+  await page.locator('#newTitleInput').fill('TESTE DE COMPATIBILIDADE');
+  await page.locator('#newProjectForm button[type="submit"]').click();
+  await page.waitForFunction(() => document.querySelector('#workspaceTitle')?.textContent === 'TESTE DE COMPATIBILIDADE', null, { timeout: 15000 });
+
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await page.locator('#photoInput').setInputFiles({
+    name: 'pagina-1.png',
+    mimeType: 'image/png',
+    buffer: png
+  });
+  await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
+  await page.waitForFunction(() => {
+    const image = document.querySelector('#pagePreview');
+    return image && image.complete && image.naturalWidth > 0;
+  }, null, { timeout: 15000 });
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.project-card').filter({ hasText: 'TESTE DE COMPATIBILIDADE' }).click();
+  await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
+  const persisted = await page.evaluate(async () => {
+    const request = indexedDB.open('digitalizador-livros-local', 4);
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const projects = await new Promise((resolve, reject) => {
+      const query = db.transaction('projects').objectStore('projects').getAll();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+    });
+    db.close();
+    const project = projects.find(item => item.title === 'TESTE DE COMPATIBILIDADE');
+    const page = project?.pages[0];
+    return Boolean(project && page?.imageBlob instanceof Blob && page.imageBlob.size > 0);
+  });
+  if (!persisted) throw new Error('A página com imagem não persistiu no IndexedDB após recarregar.');
+  if (pageErrors.length) throw new Error('Erros JavaScript: ' + pageErrors.join(' | '));
+  console.log('PASS: ' + browserName + ' abriu o app, criou projeto, importou imagem e preservou o IndexedDB em viewport mobile.');
+  await context.close();
+} catch (error) {
+  console.error('FALHA NO TESTE ' + browserName + ':', error);
+  process.exitCode = 1;
+} finally {
+  if (browser) await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}
