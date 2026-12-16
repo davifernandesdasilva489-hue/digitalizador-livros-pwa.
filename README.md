@@ -8,7 +8,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - Não exige assinatura do Emergent nem hospedagem de backend.
 - Os projetos e imagens ficam no IndexedDB do navegador deste aparelho. As bibliotecas de processamento e os dados de idioma são baixados de CDNs públicas; fotos, PDFs e transcrições não são enviados a esses serviços.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
-- O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
+- O OCR usa Tesseract.js 7.0.0 no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e o pacote de dados português `@tesseract.js-data/por` (4.0.0_best_int). O host antigo `tessdata.projectnaptha.com` foi descontinuado pelo projeto e não é mais utilizado. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
 - PDF.js 6.5.438 e JSZip 3.10.2 também são carregados de CDNs públicas. A importação de PDF desativa explicitamente a avaliação de código do PDF.js (`isEvalSupported:false`) para reduzir risco de execução de JavaScript embutido em arquivos maliciosos. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
 - Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.
@@ -68,7 +68,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 
 ## Componentes de terceiros
 
-- Tesseract.js 5.1.1 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
+- Tesseract.js 7.0.0 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
 - PDF.js 6.5.438: https://github.com/mozilla/pdf.js — Apache-2.0
 - JSZip 3.10.2: https://github.com/Stuk/jszip — MIT
 - Typo.js: https://github.com/cfinke/Typo.js — BSD 3-Clause (código local em `vendor/typo/`)
