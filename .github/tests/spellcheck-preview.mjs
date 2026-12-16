@@ -342,18 +342,18 @@ try {
     '4 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\\nendobj\\n',
     '5 0 obj\\n<< /Length ' + Buffer.byteLength(pdfStream, 'ascii') + ' >>\\nstream\\n' + pdfStream + '\\nendstream\\nendobj\\n'
   ];
-  let pdfSource = '%PDF-1.4\\n';
+  let generatedPdfSource = '%PDF-1.4\\n';
   const pdfOffsets = [0];
   for (const object of pdfObjects) {
-    pdfOffsets.push(Buffer.byteLength(pdfSource, 'binary'));
-    pdfSource += object;
+    pdfOffsets.push(Buffer.byteLength(generatedPdfSource, 'binary'));
+    generatedPdfSource += object;
   }
-  const pdfXrefOffset = Buffer.byteLength(pdfSource, 'binary');
-  pdfSource += 'xref\\n0 ' + (pdfObjects.length + 1) + '\\n0000000000 65535 f \\n';
-  for (const offset of pdfOffsets.slice(1)) pdfSource += String(offset).padStart(10, '0') + ' 00000 n \\n';
-  pdfSource += 'trailer\\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + pdfXrefOffset + '\\n%%EOF';
+  const pdfXrefOffset = Buffer.byteLength(generatedPdfSource, 'binary');
+  generatedPdfSource += 'xref\\n0 ' + (pdfObjects.length + 1) + '\\n0000000000 65535 f \\n';
+  for (const offset of pdfOffsets.slice(1)) generatedPdfSource += String(offset).padStart(10, '0') + ' 00000 n \\n';
+  generatedPdfSource += 'trailer\\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + pdfXrefOffset + '\\n%%EOF';
   const pdfPath='/tmp/digitalizador-pdf-security-test.pdf';
-  await writeFile(pdfPath, Buffer.from(pdfSource, 'binary'));
+  await writeFile(pdfPath, Buffer.from(generatedPdfSource, 'binary'));
   await page.locator('#pdfInput').setInputFiles(pdfPath);
   await page.locator('#pdfRangeDialog').waitFor({ state: 'visible', timeout: 30000 });
   const pdfRangeText=await page.locator('#pdfRangeInfo').textContent();
