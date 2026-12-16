@@ -102,6 +102,12 @@
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="pageWarnings" class="warning-list hidden"></div>
+              <div id="ocrQualityPanel" class="ocr-quality-panel hidden" aria-live="polite">
+                <strong class="ocr-quality-title">Qualidade estimada do OCR</strong>
+                <p id="ocrQualityStatus" class="ocr-quality-status"></p>
+                <ul id="ocrLowConfidenceWords" class="ocr-low-confidence-words"></ul>
+                <p class="micro-note">A confiança é uma estimativa do reconhecimento, não uma medida de correção. Confira sempre os trechos na fotografia original.</p>
+              </div>
               <div id="spellcheckPanel" class="spellcheck-panel hidden" aria-live="polite">
                 <strong class="spellcheck-title">Revisão ortográfica · VERO pt-BR</strong>
                 <p id="spellcheckStatus" class="spellcheck-status"></p>
@@ -141,7 +147,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · versão de teste 0.2.0</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · versão de teste 0.3.0</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">

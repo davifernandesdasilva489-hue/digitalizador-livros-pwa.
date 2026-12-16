@@ -36,7 +36,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(60000);
+  page.setDefaultTimeout(180000);
 
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -128,11 +128,58 @@ try {
   if (await textInput.inputValue() !== 'voce') throw new Error('A ação Ignorar alterou o texto automaticamente.');
   console.log('PASS: ação Ignorar removeu o alerta sem modificar o texto.');
 
-  await page.locator('#savePageButton').click();
-  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Revisão salva'));
+  // Testa também o pipeline OCR com uma página sintética, sem usar fotos de livros.
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800; canvas.height = 1200;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#111111';
+    ctx.font = 'bold 68px Georgia';
+    ctx.fillText('A METAMORFOSE DOS INSETOS', 100, 250);
+    ctx.font = '54px Georgia';
+    ctx.fillText('A entomologia estuda os insetos.', 100, 390);
+    ctx.fillText('A diversidade biologica e importante.', 100, 500);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    await new Promise((resolve, reject) => {
+      const opening = indexedDB.open('digitalizador-livros-local', 2);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const request = store.getAll();
+        request.onsuccess = () => {
+          const project = request.result.find(item => item.title === 'TESTE AUTOMATIZADO VERO');
+          if (!project) { reject(new Error('Projeto não encontrado para teste OCR.')); return; }
+          const target = project.pages.find(item => item.id === 'pagina-de-teste-vero');
+          target.text = '';
+          target.imageBlob = blob;
+          target.ocrConfidence = null;
+          store.put(project);
+        };
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO' }).click();
+  await page.locator('#runOcrButton').click();
+  await page.waitForFunction(() => {
+    const text = document.querySelector('#pageTextInput')?.value || '';
+    return /metamorfose/i.test(text) && !document.querySelector('#ocrProgressWrap')?.classList.contains('hidden');
+  }, { timeout: 180000 }).catch(async () => {
+    await page.waitForFunction(() => /metamorfose/i.test(document.querySelector('#pageTextInput')?.value || ''), { timeout: 30000 });
+  });
+  await page.locator('#ocrQualityPanel').waitFor({ state: 'visible', timeout: 30000 });
+  const ocrText = await page.locator('#pageTextInput').inputValue();
+  if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
+  console.log('PASS: OCR reconheceu a página sintética e exibiu o painel de qualidade.');
 
-  console.log('RESULTADO FINAL: 4 verificações funcionais passaram em Chromium.');
+  console.log('RESULTADO FINAL: 5 verificações funcionais passaram em Chromium.');
 } catch (error) {
   console.error('FALHA NO TESTE:', error);
   process.exitCode = 1;

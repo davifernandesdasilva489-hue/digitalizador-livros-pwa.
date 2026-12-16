@@ -190,6 +190,27 @@
     const img = $('pagePreview');
     if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
+    const qualityPanel = $('ocrQualityPanel');
+    const qualityStatus = $('ocrQualityStatus');
+    const lowWords = $('ocrLowConfidenceWords');
+    const hasOcrQuality = Number.isFinite(page.ocrConfidence);
+    qualityPanel.classList.toggle('hidden', !hasOcrQuality);
+    lowWords.replaceChildren();
+    if (hasOcrQuality) {
+      const confidence = Math.round(page.ocrConfidence);
+      const mode = page.ocrSegmentation === '6' ? 'bloco uniforme' : 'coluna de texto';
+      qualityStatus.textContent = `Confiança média estimada: ${confidence}% · leitura por ${mode}.${page.ocrPasses > 1 ? ' Foram comparadas duas configurações de leitura.' : ''}`;
+      (page.ocrLowConfidenceWords || []).forEach(item => {
+        const li = document.createElement('li');
+        li.textContent = `${item.text} (${Math.round(item.confidence)}%)`;
+        lowWords.appendChild(li);
+      });
+      if (!(page.ocrLowConfidenceWords || []).length) {
+        const li = document.createElement('li');
+        li.textContent = 'Nenhuma palavra isolada com confiança baixa foi destacada. Ainda é necessário conferir a página na imagem.';
+        lowWords.appendChild(li);
+      }
+    }
     const flags = detectFlags(page.text || ''); const warning = $('pageWarnings');
     warning.classList.toggle('hidden', flags.length === 0);
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
@@ -390,6 +411,54 @@
     try { await state.worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'}); } catch (_) { /* Padrão do mecanismo caso a opção varie entre versões. */ }
     return state.worker;
   }
+  async function prepareImageForOcr(blob) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(blob);
+      const longest = Math.max(bitmap.width, bitmap.height);
+      const scale = longest < 1500 ? Math.min(1.5, 1500 / longest) : longest > 3200 ? 3200 / longest : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d', {willReadFrequently:true});
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = image.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const gray = pixels[i] * 0.299 + pixels[i+1] * 0.587 + pixels[i+2] * 0.114;
+        const enhanced = Math.max(0, Math.min(255, (gray - 128) * 1.12 + 128));
+        pixels[i] = pixels[i+1] = pixels[i+2] = enhanced;
+      }
+      context.putImageData(image, 0, 0);
+      return canvas;
+    } finally {
+      if (bitmap) bitmap.close();
+    }
+  }
+  function lowConfidenceWords(data) {
+    return (data.words || [])
+      .filter(word => word.text && /[\\p{L}\\p{N}]/u.test(word.text) && Number.isFinite(word.confidence) && word.confidence < 65)
+      .sort((a,b) => a.confidence - b.confidence)
+      .slice(0, 20)
+      .map(word => ({text:String(word.text).slice(0,60), confidence:word.confidence}));
+  }
+  async function recognizeWithContext(worker, blob) {
+    let input = blob;
+    try { input = await prepareImageForOcr(blob); } catch (_) { /* Usa a imagem original se o pré-processamento não estiver disponível. */ }
+    await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
+    const first = await worker.recognize(input);
+    let chosen = first;
+    let passes = 1;
+    if ((first.data.confidence ?? 0) < 75) {
+      await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+      const second = await worker.recognize(input);
+      passes = 2;
+      if ((second.data.confidence ?? 0) > (first.data.confidence ?? 0)) chosen = second;
+    }
+    const segmentation = chosen === first ? '4' : '6';
+    await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
+    return {data:chosen.data, passes, segmentation};
+  }
   async function runOcr() {
     const pending = pageOrder(state.activeProject).filter(p=>p.imageBlob && !p.text.trim());
     if (!pending.length) return showMessage('Nenhuma página pendente','Todas as páginas com imagem já têm uma transcrição. Você pode revisar ou corrigir o texto manualmente.');
@@ -398,15 +467,18 @@
     try {
       worker = await getOcrWorker();
       for (let i=0;i<pending.length;i++) {
-        const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
-        const result = await worker.recognize(page.imageBlob);
+        const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Preparando imagem e reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
+        const result = await recognizeWithContext(worker, page.imageBlob);
         page.text = (result.data.text || '').trim(); page.status = page.text ? 'revisar' : 'vazio'; page.reviewed = false;
         page.ocrConfidence = result.data.confidence ?? null;
+        page.ocrPasses = result.passes;
+        page.ocrSegmentation = result.segmentation;
+        page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
       $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s).`;
-      renderPageList(); renderEditor(); showToast('OCR concluído. Revise as páginas antes de exportar.');
+      renderPageList(); renderEditor(); showToast('OCR concluído. Confira os trechos sinalizados e compare a transcrição com a imagem.');
     } catch (error) {
       showMessage('Não foi possível concluir o OCR',`${error.message || error}\n\nAs páginas já processadas foram salvas. Você pode tentar novamente depois.`);
     } finally { setBusy(false); setTimeout(()=>$('ocrProgressWrap').classList.add('hidden'),2500); }

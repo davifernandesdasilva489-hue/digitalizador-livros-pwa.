@@ -1,6 +1,6 @@
-# Digitalizador de Livros — PWA de teste 0.2.0
+# Digitalizador de Livros — PWA de teste 0.3.0
 
-Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
+Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
 ## Importante: o que esta versão é
 
@@ -11,7 +11,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
 - PDF.js e JSZip também são carregados de CDNs públicas. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
-- A transcrição não é aprovada automaticamente. Compare cada página com a fotografia original; alertas são apenas sinais de revisão.
+- Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.\n- A transcrição não é aprovada automaticamente. Compare cada página com a fotografia original; alertas são apenas sinais de revisão.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
 
 ## Como testar sem publicar
@@ -34,7 +34,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Primeiro teste recomendado
+## Melhorias do OCR — versão 0.3.0\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.\n\n## Primeiro teste recomendado
 
 1. Crie um projeto de teste.
 2. Importe 2 ou 3 fotos nítidas de páginas, ou um PDF curto.
