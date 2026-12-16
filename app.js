@@ -35,7 +35,7 @@
       });
     return state.pdfLibPromise;
   }
-  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', 'Tesseract'); }
+  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js', 'Tesseract'); }
   async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js', 'JSZip'); }
 
   async function loadVeroAsset(filename) {
@@ -453,7 +453,7 @@
     if (state.worker) return state.worker;
     await ensureTesseract();
     state.worker = await Tesseract.createWorker('por', 1, {
-      langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+      langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/por@1.0.0/4.0.0_best_int',
       logger: message => {
         if (message.status === 'loading tesseract core') { $('ocrProgressText').textContent = 'Carregando mecanismo de OCR…'; }
         else if (message.status === 'loading language traineddata') { $('ocrProgressText').textContent = 'Baixando o idioma português para o OCR…'; }
@@ -503,8 +503,17 @@
     const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
   }
   function lowConfidenceWords(data) {
-    return (data.words || [])
-      .filter(word => word.text && /[\\p{L}\\p{N}]/u.test(word.text) && Number.isFinite(word.confidence) && word.confidence < 65)
+    // Tesseract.js 6+ retorna palavras dentro das linhas dos blocos, em vez
+    // de preencher automaticamente data.words como nas versões anteriores.
+    const words = Array.isArray(data.words)
+      ? data.words
+      : (data.blocks || []).flatMap(block =>
+          (block.paragraphs || []).flatMap(paragraph =>
+            (paragraph.lines || []).flatMap(line => line.words || [])
+          )
+        );
+    return words
+      .filter(word => word.text && /[\p{L}\p{N}]/u.test(word.text) && Number.isFinite(word.confidence) && word.confidence < 65)
       .sort((a,b) => a.confidence - b.confidence)
       .slice(0, 20)
       .map(word => ({text:String(word.text).slice(0,60), confidence:word.confidence}));
