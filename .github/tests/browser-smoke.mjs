@@ -55,13 +55,25 @@ try {
   await page.locator('#newProjectForm button[type="submit"]').click();
   await page.waitForFunction(() => document.querySelector('#workspaceTitle')?.textContent === 'TESTE DE COMPATIBILIDADE', null, { timeout: 15000 });
 
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const png = await page.screenshot({ type: 'png' });
   await page.locator('#photoInput').setInputFiles({
     name: 'pagina-1.png',
     mimeType: 'image/png',
     buffer: png
   });
-  await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
+  try {
+    await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
+  } catch (error) {
+    const diagnostic = await page.evaluate(() => ({
+      toast: document.querySelector('#toast')?.textContent,
+      pageCount: document.querySelectorAll('.page-item').length,
+      editorVisible: !document.querySelector('#pageEditor')?.classList.contains('hidden'),
+      dialogOpen: document.querySelector('#messageDialog')?.open,
+      dialogTitle: document.querySelector('#messageTitle')?.textContent,
+      dialogBody: document.querySelector('#messageBody')?.textContent
+    }));
+    throw new Error('Importação de imagem não criou uma página: ' + JSON.stringify(diagnostic) + '; ' + error.message);
+  }
   await page.waitForFunction(() => {
     const image = document.querySelector('#pagePreview');
     return image && image.complete && image.naturalWidth > 0;
