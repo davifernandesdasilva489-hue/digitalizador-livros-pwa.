@@ -2,7 +2,7 @@
   'use strict';
 
   const DB_NAME = 'digitalizador-livros-local';
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
   const STORE = 'projects';
   const RESOURCE_STORE = 'resources';
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
@@ -128,11 +128,43 @@
       }
     } catch (_) { /* A estimativa de armazenamento não está disponível neste navegador. */ }
   }
-  async function allProjects() { return (await dbRequest('readonly', store => store.getAll())).sort((a,b) => b.updatedAt - a.updatedAt); }
+  function hydrateProjectFromStorage(record) {
+    if (!record) return record;
+    const pages = (record.pages || []).map(page => {
+      if (page.imageBlob instanceof Blob || !(page.imageBuffer instanceof ArrayBuffer)) return page;
+      const {imageBuffer, imageType, ...metadata} = page;
+      return {...metadata, imageBlob:new Blob([imageBuffer], {type:imageType || 'application/octet-stream'})};
+    });
+    return {...record, pages};
+  }
+  async function projectForStorage(project) {
+    const pages = [];
+    for (const page of (project.pages || [])) {
+      if (page.imageBlob instanceof Blob) {
+        const {imageBlob, ...metadata} = page;
+        pages.push({...metadata, imageBuffer:await imageBlob.arrayBuffer(), imageType:imageBlob.type || 'application/octet-stream'});
+      } else if (Object.prototype.hasOwnProperty.call(page, 'imageBlob')) {
+        const {imageBlob, ...metadata} = page;
+        pages.push(metadata);
+      } else {
+        pages.push({...page});
+      }
+    }
+    return {...project, pages};
+  }
+  async function allProjects() {
+    const records = await dbRequest('readonly', store => store.getAll());
+    // A home screen needs metadata only; avoid retaining every book image in memory.
+    return records.map(project => ({
+      ...project,
+      pages:(project.pages || []).map(({imageBlob, imageBuffer, imageType, ...metadata}) => metadata)
+    })).sort((a,b) => b.updatedAt - a.updatedAt);
+  }
   async function saveProject(project = state.activeProject) {
     if (!project) return;
     project.updatedAt = Date.now();
-    await dbRequest('readwrite', store => store.put(project));
+    const record = await projectForStorage(project);
+    await dbRequest('readwrite', store => store.put(record));
     state.projects = await allProjects();
     renderHome();
     renderWorkspaceHeader();
@@ -392,15 +424,18 @@
     renderSpellcheckPanel('Substituição aplicada: “' + word + '” → “' + suggestion + '”. Confira o resultado na imagem original.');
   }
   async function openProject(id) {
-    state.activeProject = await dbRequest('readonly', store => store.get(id));
+    const storedProject = await dbRequest('readonly', store => store.get(id));
+    state.activeProject = hydrateProjectFromStorage(storedProject);
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
-    analyzeProjectPages(); await dbRequest('readwrite',store=>store.put(state.activeProject));
+    analyzeProjectPages();
+    const record = await projectForStorage(state.activeProject);
+    await dbRequest('readwrite',store=>store.put(record));
     state.selectedPageId = pageOrder(state.activeProject)[0]?.id || null;
     renderWorkspaceHeader(); renderPageList(); renderEditor(); switchView('workspace');
   }
   async function createProject(title, author) {
     const project = {id:makeId(),title:title.trim(),author:author.trim(),createdAt:Date.now(),updatedAt:Date.now(),pages:[]};
-    await dbRequest('readwrite', store => store.put(project)); state.projects = await allProjects(); renderHome(); await openProject(project.id);
+    const record = await projectForStorage(project); await dbRequest('readwrite', store => store.put(record)); state.projects = await allProjects(); renderHome(); await openProject(project.id);
   }
   function updateCurrentPageFromForm() {
     const page = selectedPage(); if (!page) return;
@@ -629,7 +664,7 @@
     const payload=JSON.parse(await file.text());if(payload.format!=='digitalizador-backup-v1'||!payload.project?.pages)throw new Error('Este arquivo não parece ser um backup válido do Digitalizador.');
     const project={...payload.project,pages:[]};for(const page of payload.project.pages)project.pages.push({...page,imageBlob:page.imageBlob?await dataUrlToBlob(page.imageBlob):null});
     project.id=makeId();project.title=`${project.title} (cópia)`;project.updatedAt=Date.now();
-    await dbRequest('readwrite',store=>store.put(project));state.projects=await allProjects();renderHome();await openProject(project.id);showToast('Backup restaurado como um novo projeto.');
+    const record=await projectForStorage(project);await dbRequest('readwrite',store=>store.put(record));state.projects=await allProjects();renderHome();await openProject(project.id);showToast('Backup restaurado como um novo projeto.');
   }
   async function deleteCurrentPage(){
     const page=selectedPage();if(!page||!confirm('Excluir esta página e sua imagem do armazenamento local?'))return;
