@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/vero-ptbr-spellcheck
+      - feature/contextual-ocr-assist
   pull_request:
     branches:
       - main
