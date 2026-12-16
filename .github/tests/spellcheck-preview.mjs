@@ -343,7 +343,39 @@ try {
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
   if (!epubSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))') || !pdfSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))')) throw new Error('Exportação não está concatenando os parágrafos das páginas como texto contínuo.');
+  if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
+
+  // Confere que o shell é instalado no Service Worker e reabre sem rede.
+  const offlineContext = await browser.newContext();
+  try {
+    const offlinePage = await offlineContext.newPage();
+    await offlinePage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
+    await offlineContext.setOffline(true);
+    await offlinePage.reload({ waitUntil: 'load', timeout: 20000 });
+    if (await offlinePage.title() !== 'Digitalizador de Livros') {
+      throw new Error('O shell não reabriu offline a partir do cache do Service Worker.');
+    }
+    await offlinePage.waitForFunction(() => {
+      const button = document.querySelector('#newProjectButton');
+      return button && !button.disabled;
+    }, null, { timeout: 15000 });
+    await offlinePage.locator('#newProjectButton').click();
+    await offlinePage.locator('#newProjectDialog').evaluate(el => { if (!el.open) el.showModal(); });
+    await offlinePage.locator('#newTitleInput').fill('PROJETO OFFLINE');
+    await offlinePage.locator('#newProjectForm button[type="submit"]').click();
+    await offlinePage.waitForFunction(
+      () => document.querySelector('#workspaceTitle')?.textContent === 'PROJETO OFFLINE',
+      null,
+      { timeout: 15000 }
+    );
+    console.log('PASS: shell do PWA reabriu offline e criou projeto local com IndexedDB.');
+  } finally {
+    await offlineContext.close();
+  }
+
   console.log('RESULTADO FINAL: testes funcionais passaram em Chromium, incluindo ortografia, OCR, layout, conferência automática, ordenação e exportação em formato de livro.');
 } catch (error) {
   console.error('FALHA NO TESTE:', error);
