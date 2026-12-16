@@ -298,6 +298,19 @@ try {
     throw new Error('O documento preparado para PDF contém fólios ou quebras artificiais entre fotos.');
   }
   if ((pdfHtml.match(/<p(?: |>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
+  if (!pdfHtml.includes('@page{size:A5 portrait;margin:18mm 14mm 18mm}') || !pdfHtml.includes('html,body{margin:0;padding:0}')) {
+    throw new Error('O PDF ainda aplica margens duplicadas ou não define a área editorial A5.');
+  }
+  await pdfPopup.emulateMedia({ media: 'print' });
+  const printMetrics = await pdfPopup.evaluate(() => ({
+    bodyMarginLeft: getComputedStyle(document.body).marginLeft,
+    paragraphFontSize: parseFloat(getComputedStyle(document.querySelector('.chapter p')).fontSize),
+    chapterTitleFontSize: parseFloat(getComputedStyle(document.querySelector('.chapter h1')).fontSize)
+  }));
+  if (printMetrics.bodyMarginLeft !== '0px' || printMetrics.paragraphFontSize < 15.9 || printMetrics.chapterTitleFontSize < 23.9) {
+    throw new Error('A tipografia/área útil do PDF está inadequada para impressão: ' + JSON.stringify(printMetrics));
+  }
+
   await pdfPopup.close();
   console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
   // Confere o ciclo de backup/restauração, inclusive os Blobs das imagens.
