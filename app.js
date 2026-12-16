@@ -540,16 +540,13 @@
       zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
       const {groups}=buildBookHtml(state.activeProject); const oebps=zip.folder('OEBPS');
       const esc=escapeHtml; const chapterLinks=[]; const manifest=[]; const spine=[];
-      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:start;} .pagebreak{display:block;margin:1.5em 0;color:#777;font-size:.8em;text-indent:0;}');
+      oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}');
       manifest.push('<item id="style" href="style.css" media-type="text/css"/>');
       for(let i=0;i<groups.length;i++){
         const group=groups[i], filename=`chapter-${i+1}.xhtml`,id=`chapter${i+1}`;
-        const content=group.pages.map(page=>{
-          const folio=page.printedPage?`Página ${esc(page.printedPage)}`:`Captura ${page.order+1}`;
-          const mark=`<span id="page-${page.order+1}" class="pagebreak" epub:type="pagebreak" title="${esc(page.printedPage||String(page.order+1))}">${folio}</span>`;
-          const paras=pageAsParagraphs(page.text).map(p=>`<p>${esc(p)}</p>`).join('');
-          return `${mark}${paras||'<p>[Página sem transcrição]</p>'}`;
-        }).join('');
+        // As fotos são fontes da transcrição, não elementos editoriais do livro:
+        // não inserir rótulos "Captura", fólios automáticos nem quebras entre fotos.
+        const content=group.pages.flatMap(page=>pageAsParagraphs(page.text)).map(p=>`<p>${esc(p)}</p>`).join('');
         const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
         oebps.file(filename,xhtml);manifest.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`);spine.push(`<itemref idref="${id}"/>`);chapterLinks.push(`<li><a href="${filename}">${esc(group.title)}</a></li>`);
       }
@@ -566,8 +563,8 @@
   function exportPdf() {
     if(!state.activeProject?.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
     const {groups}=buildBookHtml(state.activeProject); const esc=escapeHtml;
-    const body=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.map(page=>`<article class="source-page"><div class="folio">${page.printedPage?`Página ${esc(page.printedPage)}`:`Captura ${page.order+1}`}</div>${pageAsParagraphs(page.text).map(p=>`<p>${esc(p)}</p>`).join('')||'<p>[Página sem transcrição]</p>'}</article>`).join('')}</section>`).join('');
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(state.activeProject.title)}</title><style>body{font-family:Georgia,serif;color:#111;line-height:1.55;margin:18mm}h1{text-align:center;margin:0 0 24mm;font-size:22pt;break-before:page}.chapter:first-child h1{break-before:auto}.folio{font-size:9pt;color:#666;text-align:center;margin:0 0 12mm}.source-page{break-after:page;page-break-after:always}p{font-size:11pt;text-align:justify;text-indent:1.2cm;margin:0 0 .8em}@page{size:A5;margin:18mm}</style></head><body><header><h1>${esc(state.activeProject.title)}</h1>${state.activeProject.author?`<p style="text-align:center;text-indent:0">${esc(state.activeProject.author)}</p>`:''}</header>${body}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),600));</script></body></html>`;
+    const body=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageAsParagraphs(page.text)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
+    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(state.activeProject.title)}</title><style>body{font-family:Georgia,serif;color:#111;line-height:1.55;margin:18mm}h1{text-align:center;margin:0 0 24mm;font-size:22pt;break-before:page}.chapter:first-child h1{break-before:auto}p{font-size:11pt;text-align:justify;text-indent:1.2cm;margin:0 0 .8em}@page{size:A5;margin:18mm}</style></head><body><header><h1>${esc(state.activeProject.title)}</h1>${state.activeProject.author?`<p style="text-align:center;text-indent:0">${esc(state.activeProject.author)}</p>`:''}</header>${body}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),600));</script></body></html>`;
     const printWindow=window.open('','_blank');
     if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
     printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
