@@ -34,7 +34,8 @@ let browser;
 try {
   await new Promise(resolve => server.listen(4173, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext();
+  // Evita que um service worker/cache de uma execução anterior sirva um shell antigo durante o teste.
+  const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   page.setDefaultTimeout(180000);
 
