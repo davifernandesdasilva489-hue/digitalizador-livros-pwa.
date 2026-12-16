@@ -124,7 +124,7 @@
     $('emptyState').classList.toggle('hidden', state.projects.length > 0);
     state.projects.forEach(project => {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'project-card';
-      const reviewed = project.pages.filter(p => p.reviewed).length;
+      const reviewed = project.pages.filter(p => p.autoCheck?.status).length;
       card.innerHTML = `<div class="project-card-top"><div class="project-cover">▤</div><span class="project-date">${formatDate(project.updatedAt)}</span></div><h3>${escapeHtml(project.title)}</h3><p>${escapeHtml(project.author || 'Autor não informado')}</p><div class="project-meta"><span>${project.pages.length} páginas</span><span>${reviewed} conferidas</span></div>`;
       card.addEventListener('click', () => openProject(project.id)); list.appendChild(card);
     });
@@ -361,6 +361,7 @@
   async function openProject(id) {
     state.activeProject = await dbRequest('readonly', store => store.get(id));
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
+    analyzeProjectPages(); await dbRequest('readwrite',store=>store.put(state.activeProject));
     state.selectedPageId = pageOrder(state.activeProject)[0]?.id || null;
     renderWorkspaceHeader(); renderPageList(); renderEditor(); switchView('workspace');
   }
