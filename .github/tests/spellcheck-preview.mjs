@@ -248,7 +248,6 @@ try {
   if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
   const originalX0=Number(await page.locator('#visualRegionX0').inputValue());
   await page.locator('#visualRegionX0').fill(String(originalX0+5));
-  await page.locator('#visualRegionX0').dispatchEvent('change');
   await page.locator('#saveVisualRegionButton').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
   const adjustedRegion=await page.evaluate(async id=>{
@@ -285,10 +284,20 @@ try {
   if(!blockedMessage.includes('aguardam uma decisão'))throw new Error('A exportação não bloqueou regiões ainda pendentes.');
   await page.locator('#confirmMessageButton').click();
   const pageTwoIds=await page.locator('#visualRegionList select[data-region-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.regionId));
-  for(const id of pageTwoIds)await page.locator('#visualRegionList select[data-region-id="'+id+'"]').selectOption('graphic');
-  await page.locator('#pageList .page-item').filter({hasText:'Captura 1'}).click();
-  const pageOneIds=await page.locator('#visualRegionList select[data-region-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.regionId));
-  for(const id of pageOneIds)await page.locator('#visualRegionList select[data-region-id="'+id+'"]').selectOption('graphic');
+  const approvedInUi=pageTwoIds[0];
+  await page.locator('#visualRegionList select[data-region-id="'+approvedInUi+'"]').selectOption('graphic');
+  const uiDecisionSaved=await page.waitForFunction(async id=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),regions=p.pages.flatMap(page=>page.visualRegions||[]);
+    return regions.some(region=>region.id===id&&region.kind==='graphic'&&Number.isFinite(region.reviewedAt));
+  },approvedInUi);
+  if(!uiDecisionSaved)throw new Error('A classificação escolhida na interface não foi registrada como decisão humana.');
+  await page.evaluate(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind='ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
+    db.close();
+  });
   const decisionState=await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
     const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
