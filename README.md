@@ -11,7 +11,8 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
 - PDF.js e JSZip também são carregados de CDNs públicas. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
-- Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.\n- A conferência automática analisa a presença de imagem e texto, confiança do OCR e padrões suspeitos. Ela não comprova fidelidade da transcrição: compare cada página com a fotografia antes de registrar a revisão visual.
+- Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.
+- A conferência automática analisa a presença de imagem e texto, confiança do OCR e padrões suspeitos. Ela não comprova fidelidade da transcrição: compare cada página com a fotografia antes de registrar a revisão visual.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
 
 ## Como testar sem publicar
@@ -34,9 +35,16 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR, layout e exportação — versão 0.4.2\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
+## Melhorias do OCR, layout e exportação — versão 0.4.2
+
+- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.
+- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.
+- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.
+- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
 - A saída de blocos do Tesseract é organizada em regiões, parágrafos e linhas com caixas delimitadoras na escala original da imagem. O painel permite alternar a camada exibida.
-- A análise é geométrica e limitada aos elementos de texto retornados pelo OCR; não reconhece nem classifica imagens, títulos, legendas, colunas editoriais ou ornamentos.\n\n## Primeiro teste recomendado
+- A análise é geométrica e limitada aos elementos de texto retornados pelo OCR; não reconhece nem classifica imagens, títulos, legendas, colunas editoriais ou ornamentos.
+
+## Primeiro teste recomendado
 
 1. Crie um projeto de teste.
 2. Importe 2 ou 3 fotos nítidas de páginas, ou um PDF curto.
