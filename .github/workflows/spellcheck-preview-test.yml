@@ -30,6 +30,11 @@ jobs:
         with:
           node-version: 20
 
+      - name: Validar sintaxe JavaScript
+        run: |
+          node --check app.js
+          node --check .github/tests/spellcheck-preview.mjs
+
       - name: Instalar Playwright
         run: npm install --no-save playwright
 
