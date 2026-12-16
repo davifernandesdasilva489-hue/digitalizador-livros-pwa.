@@ -9,8 +9,6 @@ on:
   pull_request:
     branches:
       - main
-      - feature/vero-ptbr-spellcheck
-      - feature/contextual-ocr-assist
   workflow_dispatch:
 
 permissions:
