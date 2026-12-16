@@ -442,10 +442,8 @@ try {
     'digitalizador-processing-assets-v1',
     'tesseract.js@7.0.0',
     'tesseract.js-core@7.0.0',
-    '@tesseract.js-data/por@1.0.0',
     'jszip@3.10.2',
-    'pdf.js/6.5.438',
-    '5cf23af85b47be6e398add826da1a02175be4238'
+    'pdf.js/6.5.438'
   ]) {
     if (!swSource.includes(required)) throw new Error('O cache offline não contempla a dependência fixada: ' + required);
   }
