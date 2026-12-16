@@ -19,6 +19,23 @@
 
 Os arquivos externos são usados sem modificação. O Digitalizador apresenta sugestões de ortografia; não substitui automaticamente o texto reconhecido.
 
+
+## Tesseract.js
+
+- Projeto: https://github.com/naptha/tesseract.js
+- Versão usada: 7.0.0
+- Licença: Apache-2.0
+- Carregamento: bundle minificado via jsDelivr, com versão fixada no URL.
+- Uso: reconhecimento óptico de caracteres no navegador, com processamento executado em WebAssembly/Web Worker.
+
+## Dados de idioma português para Tesseract.js
+
+- Pacote: \`@tesseract.js-data/por\`
+- Versão usada: 1.0.0, diretório \`4.0.0_best_int\`
+- Licença declarada no npm: MIT
+- Carregamento: arquivos de idioma servidos sob demanda pelo jsDelivr, com pacote e versão fixados no URL.
+- O projeto \`naptha/tessdata\` informa que o antigo host \`tessdata.projectnaptha.com\` está descontinuado e não deve ser usado em novas implementações.
+
 ## PDF.js
 
 - Projeto: https://github.com/mozilla/pdf.js
