@@ -41,7 +41,7 @@ try {
 
   const pageErrors = [];
   const consoleMessages = [];
-  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('pageerror', error => pageErrors.push(error.stack || error.message));
   page.on('console', message => { if (message.type() === 'error') consoleMessages.push(message.text()); });
 
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
