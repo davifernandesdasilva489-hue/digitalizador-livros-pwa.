@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -252,7 +252,17 @@ try {
     const chapterFile = zip.file('OEBPS/chapter-1.xhtml');
     const mimeFile = zip.file('mimetype');
     if (!chapterFile || !mimeFile) throw new Error('O EPUB não contém o capítulo ou o arquivo mimetype esperado.');
-    return { mime: await mimeFile.async('string'), chapter: await chapterFile.async('string') };
+    const mime = await mimeFile.async('string');
+    const chapter = await chapterFile.async('string');
+    if (!chapter.includes('xmlns="http://www.w3.org/1999/xhtml"') || !chapter.includes('xml:lang="pt-BR"')) {
+      throw new Error('O capítulo XHTML não declara namespace e idioma corretamente.');
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+    }
+    return { mime, chapter, epubBase64: btoa(binary) };
   });
   if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
@@ -260,7 +270,8 @@ try {
   if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
     throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
   }
-  console.log('PASS: EPUB gerado no navegador contém capítulos e texto contínuo, sem marcadores de captura.');
+  await writeFile('/tmp/digitalizador-livros-generated.epub', Buffer.from(epubOutput.epubBase64, 'base64'));
+  console.log('PASS: EPUB gerado preserva XHTML, idioma, capítulos e texto contínuo; arquivo salvo para EPUBCheck.');
 
   await page.waitForFunction(() => !document.querySelector('#exportPdfButton')?.disabled);
   const pdfPopupPromise = page.waitForEvent('popup', { timeout: 30000 }).catch(() => null);
@@ -279,6 +290,45 @@ try {
   if ((pdfHtml.match(/<p(?: |>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
   await pdfPopup.close();
   console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
+  // Confere o ciclo de backup/restauração, inclusive os Blobs das imagens.
+  const backupDownloadPromise = page.waitForEvent('download');
+  await page.locator('#backupButton').click();
+  const backupDownload = await backupDownloadPromise;
+  const backupPath = '/tmp/digitalizador-livros-backup.json';
+  await backupDownload.saveAs(backupPath);
+  const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 3 ||
+      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
+    throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
+  }
+  await page.locator('#restoreInput').setInputFiles(backupPath);
+  const restoredCard = page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO (cópia)' });
+  await restoredCard.waitFor({ state: 'visible', timeout: 20000 });
+  await restoredCard.click();
+  const restoredProject = await page.evaluate(async () => {
+    const request = indexedDB.open('digitalizador-livros-local', 4);
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const projects = await new Promise((resolve, reject) => {
+      const query = db.transaction('projects').objectStore('projects').getAll();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+    });
+    db.close();
+    const project = projects.find(item => item.title === 'TESTE AUTOMATIZADO VERO (cópia)');
+    return {
+      pageCount: project?.pages.length || 0,
+      hasImageBlob: project?.pages.some(item => item.imageBlob instanceof Blob && item.imageBlob.size > 0),
+      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
+    };
+  });
+  if (restoredProject.pageCount !== 3 || !restoredProject.hasImageBlob || !restoredProject.hasRecognizedText) {
+    throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
+  }
+  console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
+
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
   const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
   const epubStart = appSource.indexOf('async function exportEpub()');
