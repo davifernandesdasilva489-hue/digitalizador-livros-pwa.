@@ -436,6 +436,23 @@ try {
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
 
+  const swSource = await readFile(path.join(root, 'sw.js'), 'utf8');
+  for (const required of [
+    'digitalizador-processing-assets-v1',
+    'tesseract.js@7.0.0',
+    'tesseract.js-core@7.0.0',
+    '@tesseract.js-data/por@1.0.0',
+    'jszip@3.10.2',
+    'pdf.js/6.5.438',
+    '5cf23af85b47be6e398add826da1a02175be4238'
+  ]) {
+    if (!swSource.includes(required)) throw new Error('O cache offline não contempla a dependência fixada: ' + required);
+  }
+  if (!swSource.includes('if (cached) return cached;') || !swSource.includes('await cache.put(request, response.clone())')) {
+    throw new Error('O Service Worker não implementa reutilização/cache das dependências de processamento.');
+  }
+  console.log('PASS: Service Worker contempla somente dependências públicas com versões/commits fixados.');
+
   // Confere que o shell é instalado no Service Worker e reabre sem rede.
   const offlineContext = await browser.newContext();
   try {
