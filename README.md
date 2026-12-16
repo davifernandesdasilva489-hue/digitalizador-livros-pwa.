@@ -1,6 +1,6 @@
-# Digitalizador de Livros — PWA de teste 0.3.0
+# Digitalizador de Livros — PWA de teste 0.4.0
 
-Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
+Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
 ## Importante: o que esta versão é
 
@@ -34,7 +34,9 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR — versão 0.3.0\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.\n\n## Primeiro teste recomendado
+## Melhorias do OCR e layout — versão 0.4.0\n\n- Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.\n- Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.\n- Painel por página com confiança média, modo escolhido e palavras de baixa confiança.\n- Nenhuma palavra é corrigida automaticamente; compare sempre com a fotografia.
+- A saída de blocos do Tesseract é organizada em regiões, parágrafos e linhas com caixas delimitadoras na escala original da imagem. O painel permite alternar a camada exibida.
+- A análise é geométrica e limitada aos elementos de texto retornados pelo OCR; não reconhece nem classifica imagens, títulos, legendas, colunas editoriais ou ornamentos.\n\n## Primeiro teste recomendado
 
 1. Crie um projeto de teste.
 2. Importe 2 ou 3 fotos nítidas de páginas, ou um PDF curto.
