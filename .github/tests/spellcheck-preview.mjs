@@ -211,7 +211,7 @@ try {
   if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
   await page.locator('#autoCheckPanel').waitFor({state:'visible'});
   console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
-  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'geometria-paragrafos',order:2,filename:'pagina-paragrafos.jpg',text:'Primeiro parágrafo com duas linhas.\\nContinuação da primeira unidade.\\nSegundo parágrafo iniciado abaixo.',printedPage:'',chapter:'Capítulo 1',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'p1',bbox:{x0:100,y0:200,x1:1600,y1:360},text:'Primeiro parágrafo com duas linhas. Continuação da primeira unidade.'},{id:'p2',bbox:{x0:100,y0:430,x1:1600,y1:510},text:'Segundo parágrafo iniciado abaixo.'}]}});p.pages.push({id:'edicao-manual',order:3,filename:'pagina-edicao-manual.jpg',text:'Texto corrigido manualmente deve ser mantido.',printedPage:'',chapter:'Capítulo 1',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'old',bbox:{x0:100,y0:200,x1:1600,y1:300},text:'Texto antigo do OCR.'}]}});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
@@ -270,6 +270,12 @@ try {
   if (/Captura[ ]+[0-9]|class=[\"'](?:folio|pagebreak)[\"']|source-page/i.test(epubOutput.chapter)) {
     throw new Error('O EPUB exportado contém rótulo de captura ou divisão editorial por foto.');
   }
+  if (!epubOutput.chapter.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>')) {
+    throw new Error('O EPUB não aproveitou a separação geométrica entre parágrafos detectados pelo OCR.');
+  }
+  if (!epubOutput.chapter.includes('<p>Texto corrigido manualmente deve ser mantido.</p>') || epubOutput.chapter.includes('Texto antigo do OCR.')) {
+    throw new Error('A exportação usou dados geométricos desatualizados e ignorou a transcrição editada.');
+  }
   await writeFile('/tmp/digitalizador-livros-generated.epub', Buffer.from(epubOutput.epubBase64, 'base64'));
   console.log('PASS: EPUB gerado preserva XHTML, idioma, capítulos e texto contínuo; arquivo salvo para EPUBCheck.');
 
@@ -284,6 +290,9 @@ try {
   await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
   const pdfHtml = await pdfPopup.content();
   if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
+  if (!pdfHtml.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>') || !pdfHtml.includes('Texto corrigido manualmente deve ser mantido.') || pdfHtml.includes('Texto antigo do OCR.')) {
+    throw new Error('O documento PDF não preservou a estrutura geométrica ou a transcrição corrigida manualmente.');
+  }
   if (/Captura[ ]+[0-9]|class=[\"']folio[\"']|source-page|page-break-after[ ]*:[ ]*always|break-after[ ]*:[ ]*page/i.test(pdfHtml)) {
     throw new Error('O documento preparado para PDF contém fólios ou quebras artificiais entre fotos.');
   }
@@ -297,7 +306,7 @@ try {
   const backupPath = '/tmp/digitalizador-livros-backup.json';
   await backupDownload.saveAs(backupPath);
   const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
-  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 3 ||
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 5 ||
       !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
@@ -423,7 +432,7 @@ try {
   const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page', 'break-after:page', 'page-break-after:always'];
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
-  if (!epubSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))') || !pdfSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))')) throw new Error('Exportação não está concatenando os parágrafos das páginas como texto contínuo.');
+  if (!epubSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))') || !pdfSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))')) throw new Error('Exportação não está concatenando os parágrafos das páginas como texto contínuo.');
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
 
