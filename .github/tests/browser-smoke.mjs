@@ -78,7 +78,7 @@ try {
   try {
     await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
   } catch (error) {
-    const diagnostic = await page.evaluate(() => ({
+    const diagnostic = await page.evaluate(errorMessages => ({
       toast: document.querySelector('#toast')?.textContent,
       pageCount: document.querySelectorAll('.page-item').length,
       editorVisible: !document.querySelector('#pageEditor')?.classList.contains('hidden'),
@@ -86,8 +86,8 @@ try {
       dialogTitle: document.querySelector('#messageTitle')?.textContent,
       dialogBody: document.querySelector('#messageBody')?.textContent,
       fileChangeSnapshot: window.__photoChangeSnapshot,
-      pageErrors
-    }));
+      pageErrors: errorMessages
+    }), pageErrors);
     throw new Error('Importação de imagem não criou uma página: ' + JSON.stringify(diagnostic) + '; ' + error.message);
   }
   await page.waitForFunction(() => {
