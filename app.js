@@ -732,7 +732,7 @@
           const number=page.printedPage||String(i+1);
           const alt='Digitalização original da página '+number+'. A imagem preserva os elementos gráficos e a diagramação da edição.';
           if(!paragraphs.length){
-            pageHtml='<figure class="visual-page"><img src="'+asset.href+'" alt="'+esc(alt)+'"/><figcaption>Página original preservada integralmente. Não houve texto legível reconhecido pelo OCR.</figcaption></figure>';
+            pageHtml='<figure class="visual-page"><img src="'+asset.href+'" alt="'+esc(alt)+'"/><figcaption>Página original preservada integralmente. Não houve texto legível reconhecido pelo OCR.</figcaption></figure><p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir página original em tamanho integral</a></p>';
           }else{
             pageHtml+='<p class="source-page-link"><a href="'+asset.viewerHref+'">Abrir imagem original da página '+esc(number)+'</a></p>';
           }
