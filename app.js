@@ -265,15 +265,16 @@
     if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>renderPageLayout(page); img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
     renderPageLayout(page);
+    renderVisualRegionPanel(page);
     const visualPanel=$('visualPreservationPanel');
     visualPanel.classList.toggle('hidden',!page.imageBlob);
     const visualStatus=$('visualPreservationStatus');
     if(page.visualRecognition?.kind==='visual-only'){
-      visualStatus.textContent='O OCR não encontrou texto legível. Esta página será tratada como conteúdo visual e preservada integralmente, sem ser descartada.';
+      visualStatus.textContent='O OCR não encontrou texto legível. A segmentação procura recortar apenas os desenhos e ornamentos para inseri-los no fluxo do livro; a fotografia inteira fica apenas como referência.';
     } else if(page.visualRecognition?.kind==='text-plus-original'){
-      visualStatus.textContent='Texto reconhecido. A imagem original também será preservada para conferir logotipos, vinhetas, ilustrações, ornamentos e paginação da edição.';
+      visualStatus.textContent='Texto reconhecido. A análise procura áreas não textuais e apresenta cabeçalhos para revisão, para que logotipos e vinhetas entrem como recortes independentes.';
     } else {
-      visualStatus.textContent='A fotografia original está guardada. O OCR ainda não foi executado; a imagem poderá ser preservada junto da transcrição.';
+      visualStatus.textContent='A fotografia original fica guardada como fonte. Detecte as regiões após executar o OCR para separar texto e elementos gráficos.';
     }
     const qualityPanel = $('ocrQualityPanel');
     const qualityStatus = $('ocrQualityStatus');
@@ -303,6 +304,12 @@
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
   $('layoutLayerSelect').addEventListener('change',()=>renderPageLayout(selectedPage()));
+  $('visualRegionList').addEventListener('change',async event=>{
+    const select=event.target.closest('select[data-region-id]');if(!select)return;
+    const page=selectedPage(),region=(page?.visualRegions||[]).find(item=>item.id===select.dataset.regionId);if(!region)return;
+    region.kind=select.value;await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
+    showToast('Tratamento do elemento visual salvo neste dispositivo.');
+  });
 
 
   function renderSpellcheckPanel(message) {
@@ -492,7 +499,7 @@
   }
   function setBusy(value) {
     state.busy=value;
-    ['runOcrButton','sortPagesButton','exportEpubButton','exportPdfButton','exportHybridEpubButton','exportFacsimilePdfButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
+    ['runOcrButton','sortPagesButton','exportEpubButton','exportPdfButton','detectVisualRegionsButton','detectAllVisualRegionsButton','newProjectButton'].forEach(id=>{const el=$(id);if(el)el.disabled=value;});
   }
   async function getOcrWorker() {
     if (state.worker) return state.worker;
@@ -539,6 +546,32 @@
         (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:'b'+bi+'p'+pi+'l'+li,bbox:line.bbox,text:String(line.text||'').slice(0,300),confidence:Number.isFinite(line.confidence)?line.confidence:null});});});});
     return {source:'tesseract-blocks',imageWidth:Number(imageWidth)||null,imageHeight:Number(imageHeight)||null,blocks,paragraphs,lines,analyzedAt:Date.now()};
   }
+  function renderPageLayout(page) {
+    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page&&page.ocrLayout;
+    const ok=!!(layout&&layout.imageWidth&&layout.imageHeight);
+    panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
+    const layer=$('layoutLayerSelect').value||'blocks';
+    const items=layer==='visuals'?(page.visualRegions||[]):(layout[layer]||[]);
+    const colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visuals:'#ff9b70'},ns='http://www.w3.org/2000/svg';
+    items.forEach((item,i)=>{
+      const rect=document.createElementNS(ns,'rect'),b=item.bbox;
+      rect.setAttribute('x',b.x0);rect.setAttribute('y',b.y0);rect.setAttribute('width',b.x1-b.x0);rect.setAttribute('height',b.y1-b.y0);
+      rect.setAttribute('fill',colors[layer]);rect.setAttribute('fill-opacity','.09');rect.setAttribute('stroke',colors[layer]);
+      rect.setAttribute('stroke-width','3');rect.setAttribute('vector-effect','non-scaling-stroke');rect.dataset.layoutIndex=String(i+1);
+      if(layer==='visuals')rect.dataset.regionId=item.id;
+      overlay.appendChild(rect);
+    });
+    $('layoutSummary').textContent=layer==='visuals'
+      ? items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.'
+      : layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
+    const img=$('pagePreview');
+    if(img.complete&&img.naturalWidth){
+      const scale=Math.min(1,360/img.naturalHeight);
+      stage.style.width=Math.round(img.naturalWidth*scale)+'px';stage.style.height=Math.round(img.naturalHeight*scale)+'px';
+      overlay.setAttribute('viewBox','0 0 '+layout.imageWidth+' '+layout.imageHeight);overlay.setAttribute('preserveAspectRatio','none');
+    }
+  }
+
   function validRegionBox(box,width,height){
     return !!(box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0&&box.x0>=0&&box.y0>=0&&box.x1<=width+1&&box.y1<=height+1);
   }
@@ -829,7 +862,10 @@
         const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
         page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
         const hasReadableText=/[\p{L}\p{N}]{2,}/u.test(page.text);
-        page.visualRecognition={version:1,kind:hasReadableText?'text-plus-original':'visual-only',method:'ocr-text-presence',originalImagePreserved:!!page.imageBlob,assessedAt:Date.now()};
+        page.visualRecognition={version:2,kind:hasReadableText?'text-plus-original':'visual-only',method:'ocr-text-presence',originalImagePreserved:!!page.imageBlob,assessedAt:Date.now()};
+        $('ocrProgressText').textContent='OCR concluído nesta página. Identificando elementos gráficos…';
+        page.visualRegions=await detectPageVisualRegions(page);
+        page.visualRegionAnalyzedAt=Date.now();
         analyzePage(page);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
@@ -1082,8 +1118,8 @@
     $('pageTextInput').addEventListener('input',()=>{$('wordCount').textContent=`${words($('pageTextInput').value)} palavras`;});
     $('spellcheckButton').addEventListener('click',runSpellingReview);
     $('spellcheckPanel').addEventListener('click',event=>{handleSpellcheckAction(event).catch(error=>showMessage('Não foi possível aplicar a sugestão',error.message||String(error)));});
-    $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);
-    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);$('exportHybridEpubButton').addEventListener('click',exportHybridEpub);$('exportFacsimilePdfButton').addEventListener('click',exportFacsimilePdf);
+    $('runOcrButton').addEventListener('click',runOcr);$('sortPagesButton').addEventListener('click',sortByPrintedPage);$('detectVisualRegionsButton').addEventListener('click',analyzeSelectedPageVisuals);$('detectAllVisualRegionsButton').addEventListener('click',analyzeAllProjectVisuals);
+    $('exportEpubButton').addEventListener('click',exportEpub);$('exportPdfButton').addEventListener('click',exportPdf);
     $('backupButton').addEventListener('click',exportBackup);$('restoreInput').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{await restoreBackup(file);}catch(error){showMessage('Falha ao restaurar backup',error.message||String(error));}});
     $('deleteProjectButton').addEventListener('click',deleteCurrentProject);
     $('closeMessageButton').addEventListener('click',()=>$('messageDialog').close());$('confirmMessageButton').addEventListener('click',()=>$('messageDialog').close());
