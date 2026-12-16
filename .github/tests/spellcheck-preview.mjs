@@ -36,7 +36,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(150000);
+  page.setDefaultTimeout(60000);
 
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -48,20 +48,51 @@ try {
   await page.locator('#newTitleInput').fill('TESTE AUTOMATIZADO VERO');
   await page.locator('#newProjectForm button[type="submit"]').click();
 
-  const imageBase64 = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 4; canvas.height = 4;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff'; context.fillRect(0, 0, 4, 4);
-    return canvas.toDataURL('image/png').split(',')[1];
+  // Cria uma página de teste diretamente no IndexedDB, sem OCR nem arquivo real.
+  // Assim, o teste fica focado no corretor ortográfico e não na rotina de upload de imagens.
+  await page.evaluate(async () => {
+    await new Promise((resolve, reject) => {
+      const opening = indexedDB.open('digitalizador-livros-local', 2);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        if (!db.objectStoreNames.contains('resources')) {
+          db.close();
+          reject(new Error('O object store separado de recursos não foi criado.'));
+          return;
+        }
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const request = store.getAll();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const project = request.result.find(item => item.title === 'TESTE AUTOMATIZADO VERO');
+          if (!project) {
+            reject(new Error('O projeto de teste não foi salvo no IndexedDB.'));
+            return;
+          }
+          project.pages = [{
+            id: 'pagina-de-teste-vero',
+            order: 0,
+            filename: 'pagina-teste-sem-imagem.png',
+            imageBlob: null,
+            text: '',
+            printedPage: '',
+            chapter: 'Capítulo 1',
+            reviewed: false,
+            status: 'pendente'
+          }];
+          store.put(project);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
   });
-  await page.locator('#photoInput').setInputFiles({
-    name: 'pagina-teste.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(imageBase64, 'base64')
-  });
-  await page.locator('#pageEditor').waitFor({ state: 'visible' });
-  await page.locator('#pageTextInput').waitFor({ state: 'visible' });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO' }).click();
+  await page.locator('#pageEditor').waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('#pageTextInput').waitFor({ state: 'visible', timeout: 20000 });
 
   const textInput = page.locator('#pageTextInput');
   const checkButton = page.locator('#spellcheckButton');
