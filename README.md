@@ -1,4 +1,4 @@
-# Digitalizador de Livros — PWA de teste 0.4.0
+# Digitalizador de Livros — PWA de teste 0.4.5
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -6,7 +6,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 
 - É uma **PWA**, não um APK nativo da Play Store.
 - Não exige assinatura do Emergent nem hospedagem de backend.
-- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho.
+- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho. As bibliotecas de processamento e os dados de idioma são baixados de CDNs públicas; fotos, PDFs e transcrições não são enviados a esses serviços.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
 - O OCR usa Tesseract.js no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e os dados do idioma português. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
@@ -35,7 +35,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR, layout e exportação — versão 0.4.2
+## Melhorias do OCR, layout e exportação — versão 0.4.5
 
 - Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.
 - Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.
@@ -61,12 +61,12 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 - A divisão em capítulos é definida pelo campo de capítulo de cada página; ainda não há detector automático de abertura de capítulo.
 - A exportação PDF usa a função de impressão do navegador; selecione “Salvar como PDF” na caixa de impressão do Android/Chrome.
 - A exportação EPUB/PDF reúne os parágrafos das fotografias em fluxo contínuo por capítulo, sem inserir rótulos automáticos como “Captura 1” nem quebras artificiais entre fotos. A diagramação final depende do leitor EPUB ou das configurações de impressão.
-- O EPUB gerado tem texto refluível e navegação básica por capítulo, mas ainda não passou pelo EPUBCheck nesta versão.
+- O CI valida um EPUB sintético gerado pela própria aplicação usando o EPUBCheck oficial. Isso verifica a estrutura do arquivo de teste, mas não substitui a inspeção de livros reais exportados pelo usuário em diferentes leitores.
 - Não há armazenamento remoto. Se limpar os dados do navegador ou perder o aparelho sem backup, os projetos locais podem ser perdidos.
 
 ## Componentes de terceiros
 
-- Tesseract.js 5 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
+- Tesseract.js 5.1.1 (OCR): https://github.com/naptha/tesseract.js — Apache-2.0
 - PDF.js 3.11.174: https://github.com/mozilla/pdf.js — Apache-2.0
 - JSZip 3.10.1: https://github.com/Stuk/jszip — MIT
 - Typo.js: https://github.com/cfinke/Typo.js — BSD 3-Clause (código local em `vendor/typo/`)
