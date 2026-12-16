@@ -176,10 +176,14 @@ try {
   await page.locator('#ocrQualityPanel').waitFor({ state: 'visible', timeout: 30000 });
   const ocrText = await page.locator('#pageTextInput').inputValue();
   if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
+  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local',2);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
+  if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
+  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
+  console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
   console.log('PASS: OCR reconheceu a página sintética e exibiu o painel de qualidade.');
 
-  console.log('RESULTADO FINAL: 5 verificações funcionais passaram em Chromium.');
+  console.log('RESULTADO FINAL: 6 verificações funcionais passaram em Chromium, incluindo layout geométrico.');
 } catch (error) {
   console.error('FALHA NO TESTE:', error);
   process.exitCode = 1;
