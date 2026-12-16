@@ -59,7 +59,7 @@ try {
   // Assim, o teste fica focado no corretor ortográfico e não na rotina de upload de imagens.
   await page.evaluate(async () => {
     await new Promise((resolve, reject) => {
-      const opening = indexedDB.open('digitalizador-livros-local', 2);
+      const opening = indexedDB.open('digitalizador-livros-local', 3);
       opening.onerror = () => reject(opening.error);
       opening.onsuccess = () => {
         const db = opening.result;
@@ -149,7 +149,7 @@ try {
     ctx.fillText('A diversidade biologica e importante.', 100, 500);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     await new Promise((resolve, reject) => {
-      const opening = indexedDB.open('digitalizador-livros-local', 2);
+      const opening = indexedDB.open('digitalizador-livros-local', 3);
       opening.onerror = () => reject(opening.error);
       opening.onsuccess = () => {
         const db = opening.result;
