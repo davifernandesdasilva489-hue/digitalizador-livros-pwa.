@@ -361,14 +361,22 @@ try {
   await page.locator('#pdfStartInput').fill('1');
   await page.locator('#pdfEndInput').fill('1');
   await page.locator('#pdfRangeForm button[type="submit"]').click();
-  await page.locator('#pdfRangeDialog').waitFor({ state: 'hidden', timeout: 15000 });
+  await page.waitForFunction(() => {
+    const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s).');
+    const failure = document.querySelector('#messageDialog')?.open;
+    return success || failure;
+  }, null, { timeout: 30000 });
+  const pdfImportError=await page.evaluate(()=>document.querySelector('#messageDialog')?.open
+    ? {title:document.querySelector('#messageTitle')?.textContent,body:document.querySelector('#messageBody')?.textContent}
+    : null);
+  if(pdfImportError) throw new Error('PDF.js abriu o arquivo, mas falhou ao rasterizar: '+JSON.stringify(pdfImportError));
   await page.waitForFunction(async () => {
     const request=indexedDB.open('digitalizador-livros-local',4);
     const db=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
     const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
     db.close();
     const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
-    return project?.pages.some(item=>item.sourcePdfPage===1 && item.imageBlob instanceof Blob && item.imageBlob.size>100);
+    return project?.pages.some(item=>item.filename?.includes('digitalizador-pdf-security-test.pdf') && item.imageBlob instanceof Blob && item.imageBlob.size>100);
   }, null, { timeout: 30000 });
   const importedPdfPage=await page.evaluate(async()=>{
     const request=indexedDB.open('digitalizador-livros-local',4);
@@ -376,8 +384,8 @@ try {
     const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
     db.close();
     const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
-    const page=project?.pages.find(item=>item.sourcePdfPage===1);
-    return {filename:page?.filename,blobSize:page?.imageBlob?.size||0,pageCount:project?.pages.length||0};
+    const imported=project?.pages.find(item=>item.filename?.includes('digitalizador-pdf-security-test.pdf'));
+    return {filename:imported?.filename,blobSize:imported?.imageBlob?.size||0,pageCount:project?.pages.length||0};
   });
   if(importedPdfPage.pageCount!==4||importedPdfPage.blobSize<100) throw new Error('A importação PDF não persistiu a imagem rasterizada: '+JSON.stringify(importedPdfPage));
   console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
