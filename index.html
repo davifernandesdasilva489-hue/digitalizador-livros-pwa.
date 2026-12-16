@@ -98,7 +98,8 @@
                 <label>Fólio impresso<input id="printedPageInput" type="text" inputmode="numeric" placeholder="Ex.: 97"></label>
                 <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
               </div>
-              <div class="image-preview-wrap"><img id="pagePreview" alt="Imagem da página selecionada"><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
+              <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
+              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">Caixas baseadas nas coordenadas do Tesseract. Não identificam imagens, títulos, legendas ou funções editoriais.</p></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="pageWarnings" class="warning-list hidden"></div>
