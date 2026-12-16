@@ -308,6 +308,7 @@
   $('visualRegionEditorCanvas').addEventListener('pointermove',onVisualEditorPointerMove);
   $('visualRegionEditorCanvas').addEventListener('pointerup',onVisualEditorPointerUp);
   $('visualRegionEditorCanvas').addEventListener('pointercancel',onVisualEditorPointerUp);
+  $('visualRegionEditorDialog').addEventListener('cancel',()=>{if(state.visualEditor?.bitmap)state.visualEditor.bitmap.close();state.visualEditor=null;});
   ['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].forEach(id=>$(id).addEventListener('change',onVisualEditorCoordinateChange));
   $('saveVisualRegionButton').addEventListener('click',saveVisualRegionEditor);
   $('cancelVisualRegionEditorButton').addEventListener('click',closeVisualRegionEditor);
@@ -1089,7 +1090,7 @@ $('visualRegionList').addEventListener('click',event=>{
     try{await ensureJSZip();}catch(error){return showMessage('Biblioteca EPUB indisponível',error.message||String(error));}
     const pages=pageOrder(project);
     const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
-    const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Abra cada recorte, confira a prévia e escolha imagem, título, texto ou ignorar antes de exportar.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
@@ -1144,7 +1145,7 @@ $('visualRegionList').addEventListener('click',event=>{
   async function exportPdf() {
     const project=state.activeProject;
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='review').length,0);
+    const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Confira os recortes e classifique cada região antes de preparar o PDF.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
