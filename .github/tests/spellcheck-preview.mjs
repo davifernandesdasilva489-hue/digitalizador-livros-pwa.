@@ -361,11 +361,26 @@ try {
   await page.locator('#pdfStartInput').fill('1');
   await page.locator('#pdfEndInput').fill('1');
   await page.locator('#pdfRangeForm button[type="submit"]').click();
-  await page.waitForFunction(() => {
-    const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s).');
-    const failure = document.querySelector('#messageDialog')?.open;
-    return success || failure;
-  }, null, { timeout: 30000 });
+  try {
+    await page.waitForFunction(() => {
+      const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s).');
+      const failure = document.querySelector('#messageDialog')?.open;
+      return success || failure;
+    }, null, { timeout: 30000 });
+  } catch (error) {
+    const importDiagnostics = await page.evaluate(() => ({
+      toast: document.querySelector('#toast')?.textContent,
+      messageOpen: document.querySelector('#messageDialog')?.open,
+      messageTitle: document.querySelector('#messageTitle')?.textContent,
+      messageBody: document.querySelector('#messageBody')?.textContent,
+      rangeDialogOpen: document.querySelector('#pdfRangeDialog')?.open,
+      progressVisible: !document.querySelector('#ocrProgressWrap')?.classList.contains('hidden'),
+      progressText: document.querySelector('#ocrProgressText')?.textContent,
+      newProjectDisabled: document.querySelector('#newProjectButton')?.disabled,
+      pageItems: document.querySelectorAll('.page-item').length
+    }));
+    throw new Error('A importação PDF não terminou após o envio do formulário. Diagnóstico: ' + JSON.stringify(importDiagnostics) + '; ' + error.message);
+  }
   const pdfImportError=await page.evaluate(()=>document.querySelector('#messageDialog')?.open
     ? {title:document.querySelector('#messageTitle')?.textContent,body:document.querySelector('#messageBody')?.textContent}
     : null);
