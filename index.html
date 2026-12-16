@@ -95,14 +95,14 @@
             <div id="pageEditor" class="editor-card hidden">
               <div class="editor-topline"><div><p class="eyebrow">REVISÃO DA PÁGINA</p><h2 id="pageHeading">Página 1</h2></div><span id="pageStatus" class="status-badge status-pending">Pendente</span></div>
               <div class="page-fields">
-                <label>Fólio impresso<input id="printedPageInput" type="text" inputmode="numeric" placeholder="Ex.: 97"></label>
+                <label>Número impresso da página (opcional)<input id="printedPageInput" type="text" inputmode="numeric" placeholder="Ex.: 97"></label>
                 <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
               <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">Caixas baseadas nas coordenadas do Tesseract. Não identificam imagens, títulos, legendas ou funções editoriais.</p></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
-              <div id="pageWarnings" class="warning-list hidden"></div>
+              <div id="autoCheckPanel" class="auto-check-panel hidden" aria-live="polite"><strong>Conferência automática</strong><p id="autoCheckStatus"></p><ul id="autoCheckIssues"></ul><small>O sistema verifica dados e sinais de possível problema. A conferência automática não substitui a comparação visual com a fotografia.</small></div>\n              <div id="pageWarnings" class="warning-list hidden"></div>
               <div id="ocrQualityPanel" class="ocr-quality-panel hidden" aria-live="polite">
                 <strong class="ocr-quality-title">Qualidade estimada do OCR</strong>
                 <p id="ocrQualityStatus" class="ocr-quality-status"></p>
@@ -118,10 +118,10 @@
               <div class="editor-actions">
                 <button id="savePageButton" class="button button-primary" type="button">Salvar revisão</button>
                 <button id="spellcheckButton" class="button button-outline" type="button">Verificar ortografia</button>
-                <button id="markReviewedButton" class="button button-secondary" type="button">Marcar como conferida</button>
+                <button id="markReviewedButton" class="button button-secondary" type="button">Registrar revisão visual</button>
                 <button id="deletePageButton" class="button button-danger button-ghost" type="button">Excluir página</button>
               </div>
-              <p class="micro-note">Marcar como conferida é uma confirmação manual. A ausência de alertas não garante que a transcrição esteja correta.</p>
+              <p class="micro-note">A análise automática acontece após o OCR e ao salvar alterações. Registre a revisão visual somente depois de comparar o texto com a fotografia.</p>
             </div>
           </section>
         </div>
@@ -135,8 +135,8 @@
               <div class="task-progress hidden" id="ocrProgressWrap"><div class="progress-track"><span id="ocrProgress"></span></div><small id="ocrProgressText">Preparando OCR…</small></div>
             </article>
             <article class="tool-card">
-              <div class="tool-icon blue">⇅</div><h3>Ordenar páginas</h3><p>Organiza pelo número impresso quando todas as páginas têm numeração válida e única.</p>
-              <button id="sortPagesButton" class="button button-outline button-wide" type="button">Ordenar por fólio</button>
+              <div class="tool-icon blue">⇅</div><h3>Ordenar páginas</h3><p>Organiza automaticamente pelo nome dos arquivos e pela sequência original do PDF. O número impresso é opcional.</p>
+              <button id="sortPagesButton" class="button button-outline button-wide" type="button">Organizar automaticamente</button>
             </article>
             <article class="tool-card">
               <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Gera um EPUB refluível ou abre a versão pronta para salvar como PDF.</p>
