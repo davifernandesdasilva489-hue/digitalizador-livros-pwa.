@@ -55,12 +55,23 @@ try {
   await page.locator('#newProjectForm button[type="submit"]').click();
   await page.waitForFunction(() => document.querySelector('#workspaceTitle')?.textContent === 'TESTE DE COMPATIBILIDADE', null, { timeout: 15000 });
 
-  const png = await page.screenshot({ type: 'png' });
+  // Usa uma imagem PNG fixture mínima e determinística; uma captura de tela
+  // de viewport inteira adicionava variáveis desnecessárias no WebKit.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/k2cAAAAASUVORK5CYII=',
+    'base64'
+  );
   await page.locator('#photoInput').setInputFiles({
     name: 'pagina-1.png',
     mimeType: 'image/png',
     buffer: png
   });
+  const selectedFiles = await page.locator('#photoInput').evaluate(input =>
+    Array.from(input.files || []).map(file => ({ name: file.name, type: file.type, size: file.size }))
+  );
+  if (selectedFiles.length !== 1 || selectedFiles[0].type !== 'image/png' || selectedFiles[0].size === 0) {
+    throw new Error('O navegador não entregou a imagem-fixture ao input: ' + JSON.stringify(selectedFiles));
+  }
   try {
     await page.locator('.page-item').waitFor({ state: 'visible', timeout: 15000 });
   } catch (error) {
