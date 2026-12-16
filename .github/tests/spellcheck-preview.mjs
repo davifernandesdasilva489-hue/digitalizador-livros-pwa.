@@ -215,6 +215,7 @@ try {
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
+  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Páginas organizadas automaticamente'), null, { timeout: 15000 });
   const ordered=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages.filter(p=>p.id.startsWith('ordem-')).sort((a,b)=>a.order-b.order).map(p=>p.filename)});
   if(ordered.join('|')!=='pagina-2.jpg|pagina-10.jpg')throw new Error('Ordenação natural incorreta: '+ordered.join(', '));
   console.log('PASS: organização automática ordenou arquivos sem exigir número impresso.');
