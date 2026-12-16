@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.10
+# Digitalizador de Livros — beta 0.4.11
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +34,14 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Correção da diagramação PDF — versão 0.4.11
+
+- Remove a margem duplicada na impressão móvel: a área de impressão já é definida por `@page`, portanto o corpo do documento não recebe uma segunda margem.
+- Mantém tamanho editorial A5, com margens laterais menores, tipografia de 12 pt e títulos de capítulo proporcionais.
+- A folha de rosto e os capítulos têm regras de quebra de página próprias; os parágrafos mantêm controle de linhas órfãs/viúvas e justificação.
+- O PDF não adiciona rótulos como “Captura 1”. Se esse texto aparecer após atualizar a aplicação, verifique se está presente na transcrição da própria página antes de removê-lo.
+- O teste automatizado agora verifica a área útil, as margens de impressão e os tamanhos tipográficos do documento preparado para PDF.
 
 ## Cache das dependências de processamento — versão 0.4.10
 
