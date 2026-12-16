@@ -609,19 +609,26 @@
   function comparableParagraphText(text) {
     return String(text||'').normalize('NFC').replace(/\u00ad/g,'').replace(/\s+/gu,' ').trim();
   }
+  function stripLeadingCaptureMarker(text) {
+    // Remove apenas um rótulo isolado no início da transcrição; nunca altera o texto salvo.
+    // Rótulos antigos da interface podem ter sido copiados para o OCR em versões anteriores.
+    return String(text || '').replace(/^\uFEFF?\s*Captura\s+\d+\s*(?:\r?\n)+/iu, '');
+  }
   function pageExportParagraphs(page) {
-    const fallback = pageAsParagraphs(page?.text);
+    const cleanText = stripLeadingCaptureMarker(page?.text);
+    const fallback = pageAsParagraphs(cleanText);
     const layout = page?.ocrLayout;
     const detected = (layout?.paragraphs || [])
       .filter(item => item?.bbox && [item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
         && item.bbox.x1 > item.bbox.x0 && item.bbox.y1 > item.bbox.y0)
       .map(item => String(item.text || '').trim().replace(/\s*\n\s*/g,' '))
       .filter(Boolean);
+    if (/^Captura\s+\d+$/iu.test(detected[0] || '')) detected.shift();
     if (!detected.length) return fallback;
 
     // Use geometry only while its OCR text still matches the editable transcript.
     // This prevents stale OCR boxes from overwriting corrections made by the reader.
-    const transcript = comparableParagraphText(page?.text);
+    const transcript = comparableParagraphText(fallback.join(' '));
     const layoutText = comparableParagraphText(detected.join(' '));
     if (!transcript || transcript !== layoutText) return fallback;
     return detected;
@@ -664,10 +671,25 @@
   function downloadBlob(blob,filename){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   function slug(text){return (text||'livro').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'livro';}
   function exportPdf() {
-    if(!state.activeProject?.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const {groups}=buildBookHtml(state.activeProject); const esc=escapeHtml;
-    const body=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(state.activeProject.title)}</title><style>body{font-family:Georgia,serif;color:#111;line-height:1.55;margin:18mm}h1{text-align:center;margin:0 0 24mm;font-size:22pt;break-before:page}.chapter:first-child h1{break-before:auto}p{font-size:11pt;text-align:justify;text-indent:1.2cm;margin:0 0 .8em}@page{size:A5;margin:18mm}</style></head><body><header><h1>${esc(state.activeProject.title)}</h1>${state.activeProject.author?`<p style="text-align:center;text-indent:0">${esc(state.activeProject.author)}</p>`:''}</header>${body}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),600));</script></body></html>`;
+    const bookProject = state.activeProject;
+    if(!bookProject?.pages?.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
+    const {groups}=buildBookHtml(bookProject);
+    const esc=escapeHtml;
+    const chapters=groups.map(group=>`<section class="chapter"><h1>${esc(group.title)}</h1>${group.pages.flatMap(page=>pageExportParagraphs(page)).map(p=>`<p>${esc(p)}</p>`).join('')}</section>`).join('');
+    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(bookProject.title)}</title><style>
+      @page{size:A5 portrait;margin:18mm 14mm 18mm}
+      *{box-sizing:border-box}
+      html,body{margin:0;padding:0}
+      body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}
+      .book-cover{min-height:174mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page;page-break-after:always;padding:0 4mm}
+      .book-title{font-size:24pt;line-height:1.25;margin:0 0 12mm;font-weight:700}
+      .book-author{font-size:12pt;margin:0;text-indent:0;text-align:center}
+      .chapter{break-before:auto;page-break-before:auto}
+      .chapter+.chapter{break-before:page;page-break-before:always}
+      .chapter h1{font-size:18pt;line-height:1.25;text-align:center;margin:0 0 10mm;break-after:avoid-page;page-break-after:avoid}
+      p{font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.55;text-align:justify;text-indent:1.2cm;margin:0 0 .7em;orphans:3;widows:3;hyphens:auto}
+      @media screen{body{max-width:180mm;margin:18px auto;padding:18px;background:#fff}.book-cover{min-height:220mm;border-bottom:1px solid #ddd}.chapter{margin:0 auto 18mm}}
+    </style></head><body><header class="book-cover"><h1 class="book-title">${esc(bookProject.title)}</h1>${bookProject.author?`<p class="book-author">${esc(bookProject.author)}</p>`:''}</header>${chapters}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),900));</script></body></html>`;
     const printWindow=window.open('','_blank');
     if(!printWindow)return showMessage('Pop-up bloqueado','Permita a abertura da janela de impressão para salvar o PDF.');
     printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
