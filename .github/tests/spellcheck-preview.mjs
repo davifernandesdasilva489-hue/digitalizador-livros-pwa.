@@ -180,6 +180,17 @@ try {
   if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
   await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
+  const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local',2);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
+  if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
+  await page.locator('#autoCheckPanel').waitFor({state:'visible'});
+  console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local',2);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob:p.pages[0].imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob:p.pages[0].imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.reload({waitUntil:'networkidle'});
+  await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
+  await page.locator('#sortPagesButton').click();
+  const ordered=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local',2);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages.filter(p=>p.id.startsWith('ordem-')).sort((a,b)=>a.order-b.order).map(p=>p.filename)});
+  if(ordered.join('|')!=='pagina-2.jpg|pagina-10.jpg')throw new Error('Ordenação natural incorreta: '+ordered.join(', '));
+  console.log('PASS: organização automática ordenou arquivos sem exigir número impresso.');
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
   console.log('PASS: OCR reconheceu a página sintética e exibiu o painel de qualidade.');
 
