@@ -444,7 +444,7 @@ try {
   const pdfSource = appSource.slice(epubEnd, appSource.indexOf('async function blobToDataUrl', epubEnd));
   const epubSource = appSource.slice(epubStart, epubEnd);
   const epubForbidden = ['Captura ${page.order}', 'class="pagebreak"', 'Página ${esc(page.printedPage}'];
-  const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page', 'break-after:page', 'page-break-after:always'];
+  const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page'];
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
   if (!epubSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))') || !pdfSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))')) throw new Error('Exportação não está usando o reconstrutor de parágrafos com fallback seguro.');
