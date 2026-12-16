@@ -100,8 +100,9 @@
                 <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
-              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">Caixas baseadas nas coordenadas do Tesseract. Não identificam imagens, títulos, legendas ou funções editoriais.</p></div>
-              <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Original da edição preservado</strong><p id="visualPreservationStatus"></p></div></div>
+              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option><option value="visuals">Elementos gráficos</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">As caixas mostram a geometria do OCR e as regiões visuais candidatas. A classificação é uma sugestão; revise antes de exportar.</p></div>
+              <div id="visualRegionPanel" class="visual-region-panel hidden"><div class="visual-region-topline"><div><strong>Elementos visuais da edição</strong><p id="visualRegionSummary" class="visual-region-summary"></p></div><button id="detectVisualRegionsButton" class="button button-outline button-small" type="button">Detectar nesta página</button></div><div id="visualRegionList" class="visual-region-list"></div><p class="micro-note">“Incorporar como imagem” recorta somente a região selecionada. Cabeçalhos ficam aguardando revisão para não transformar logotipos em texto comum.</p></div>
+              <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Fotografia original como referência</strong><p id="visualPreservationStatus"></p></div></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="autoCheckPanel" class="auto-check-panel hidden" aria-live="polite"><strong>Conferência automática</strong><p id="autoCheckStatus"></p><ul id="autoCheckIssues"></ul><small>O sistema verifica dados e sinais de possível problema. A conferência automática não substitui a comparação visual com a fotografia.</small></div>
@@ -135,6 +136,7 @@
             <article class="tool-card">
               <div class="tool-icon purple">⌕</div><h3>Reconhecimento de texto</h3><p>OCR em português, processado no navegador. O primeiro uso baixa os componentes necessários.</p>
               <button id="runOcrButton" class="button button-secondary button-wide" type="button">Reconhecer páginas pendentes</button>
+              <button id="detectAllVisualRegionsButton" class="button button-outline button-wide" type="button">Detectar elementos gráficos em todas</button>
               <div class="task-progress hidden" id="ocrProgressWrap"><div class="progress-track"><span id="ocrProgress"></span></div><small id="ocrProgressText">Preparando OCR…</small></div>
             </article>
             <article class="tool-card">
@@ -142,8 +144,8 @@
               <button id="sortPagesButton" class="button button-outline button-wide" type="button">Organizar automaticamente</button>
             </article>
             <article class="tool-card">
-              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Escolha texto refluível ou versões que preservam as páginas originais, com ilustrações, logotipos, vinhetas e diagramação.</p>
-              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">EPUB refluível</button><button id="exportPdfButton" class="button button-outline" type="button">PDF de texto</button><button id="exportHybridEpubButton" class="button button-secondary" type="button">EPUB híbrido</button><button id="exportFacsimilePdfButton" class="button button-outline" type="button">PDF fac-símile</button></div>
+              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Gera o texto digital com desenhos, logotipos, vinhetas e ornamentos recortados e posicionados no fluxo de leitura. As fotografias inteiras não entram no arquivo final.</p>
+              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">Baixar EPUB editorial</button><button id="exportPdfButton" class="button button-outline" type="button">Salvar PDF editorial</button></div>
             </article>
           </div>
           <div class="workspace-footer-actions"><button id="backupButton" class="text-button" type="button">Baixar backup do projeto</button><label for="restoreInput" class="text-button">Restaurar backup</label><input id="restoreInput" type="file" accept="application/json,.json" class="visually-hidden"><button id="deleteProjectButton" class="text-button danger-text" type="button">Excluir projeto inteiro</button></div>
@@ -151,7 +153,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.12</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.13</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">
