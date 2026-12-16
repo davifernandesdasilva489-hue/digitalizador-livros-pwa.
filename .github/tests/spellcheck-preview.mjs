@@ -384,7 +384,7 @@ try {
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     const zip=await JSZip.loadAsync(bytes);
     const files=Object.keys(zip.files);
-    const images=files.filter(name=>/^OEBPS\\/images\\//.test(name));
+    const images=files.filter(name=>name.startsWith('OEBPS/images/'));
     const chapter=await zip.file('OEBPS/chapter-1.xhtml').async('string');
     return {images,hasSourceLink:chapter.includes('Abrir imagem original da página'),hasVisualFigure:chapter.includes('class="visual-page"'),hasText:chapter.includes('METAMORFOSE')};
   },hybridBytes.toString('base64'));
