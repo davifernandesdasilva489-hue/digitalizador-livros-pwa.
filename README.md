@@ -6,7 +6,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 
 - É uma **PWA**, não um APK nativo da Play Store.
 - Não exige assinatura do Emergent nem hospedagem de backend.
-- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho. As bibliotecas de processamento e os dados de idioma são baixados de CDNs públicas; fotos, PDFs e transcrições não são enviados a esses serviços.
+- Os projetos e imagens ficam no IndexedDB do navegador deste aparelho. Os bytes das imagens são persistidos como `ArrayBuffer` para compatibilidade entre motores de navegador e convertidos em `Blob` ao abrir o projeto. As bibliotecas de processamento e os dados de idioma são baixados de CDNs públicas; fotos, PDFs e transcrições não são enviados a esses serviços.
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
 - O OCR usa Tesseract.js 7.0.0 no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e o pacote de dados português `@tesseract.js-data/por` (4.0.0_best_int). O host antigo `tessdata.projectnaptha.com` foi descontinuado pelo projeto e não é mais utilizado. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
@@ -35,7 +35,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR, layout e exportação — versão 0.4.6
+## Melhorias do OCR, layout e exportação — versão 0.4.7
 
 - Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.
 - Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.
