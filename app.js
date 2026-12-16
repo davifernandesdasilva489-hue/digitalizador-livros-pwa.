@@ -8,7 +8,7 @@
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
   const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -23,12 +23,20 @@
     state.libPromises.set(key, promise); return promise;
   }
   async function ensurePdfJs() {
-    const lib = await loadExternalScript('PDF.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
-    lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    return lib;
+    if (state.pdfLibPromise) return state.pdfLibPromise;
+    state.pdfLibPromise = import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.min.mjs')
+      .then(lib => {
+        lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.worker.min.mjs';
+        return lib;
+      })
+      .catch(error => {
+        state.pdfLibPromise = null;
+        throw new Error('Não foi possível carregar o mecanismo PDF.js atualizado: ' + (error?.message || error));
+      });
+    return state.pdfLibPromise;
   }
   async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', 'Tesseract'); }
-  async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip'); }
+  async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js', 'JSZip'); }
 
   async function loadVeroAsset(filename) {
     const id = 'vero-' + VERO_COMMIT + '-' + filename;
@@ -415,8 +423,8 @@
     if (!state.activeProject) return;
     $('pdfRangeDialog').close(); setBusy(true);
     try {
-      await ensurePdfJs();
-      const buffer = await file.arrayBuffer(); const pdf = await pdfjsLib.getDocument({data:buffer}).promise;
+      const pdfjs = await ensurePdfJs();
+      const buffer = await file.arrayBuffer(); const pdf = await pdfjs.getDocument({data:buffer,isEvalSupported:false}).promise;
       const from = Math.max(1,Math.min(start,pdf.numPages)); const to = Math.max(from,Math.min(end,pdf.numPages));
       let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
       for (let n=from;n<=to;n++) {
@@ -626,7 +634,7 @@
     $('newProjectForm').addEventListener('submit',async event=>{event.preventDefault();const title=$('newTitleInput').value,author=$('newAuthorInput').value;$('newProjectDialog').close();$('newProjectForm').reset();await createProject(title,author);});
     $('backHomeButton').addEventListener('click',()=>switchView('home'));
     $('photoInput').addEventListener('change',async event=>{await importPhotos([...event.target.files]);event.target.value='';});
-    $('pdfInput').addEventListener('change',async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;try{await ensurePdfJs();const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;state.pendingPdf=file;$('pdfRangeInfo').textContent=`${file.name} · ${pdf.numPages} páginas detectadas.`;$('pdfStartInput').value=1;$('pdfEndInput').value=pdf.numPages;$('pdfEndInput').max=pdf.numPages;$('pdfRangeDialog').showModal();}catch(error){showMessage('Não foi possível abrir o PDF',error.message||String(error));}});
+    $('pdfInput').addEventListener('change',async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;try{const pdfjs=await ensurePdfJs();const pdf=await pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;state.pendingPdf=file;$('pdfRangeInfo').textContent=`${file.name} · ${pdf.numPages} páginas detectadas.`;$('pdfStartInput').value=1;$('pdfEndInput').value=pdf.numPages;$('pdfEndInput').max=pdf.numPages;$('pdfRangeDialog').showModal();}catch(error){showMessage('Não foi possível abrir o PDF',error.message||String(error));}});
     $('cancelPdfImport').addEventListener('click',()=>$('pdfRangeDialog').close());
     $('pdfRangeForm').addEventListener('submit',async event=>{event.preventDefault();const start=Number($('pdfStartInput').value),end=Number($('pdfEndInput').value);if(!start||!end||end<start)return showMessage('Intervalo inválido','A página final deve ser igual ou maior que a inicial.');try{await importPdfRange(state.pendingPdf,start,end);state.pendingPdf=null;}catch(error){showMessage('Falha ao importar PDF',error.message||String(error));}});
     $('savePageButton').addEventListener('click',saveCurrentPage);
