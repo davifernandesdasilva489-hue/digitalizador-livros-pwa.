@@ -416,7 +416,12 @@
     const accepted = [...files].filter(f => f.type.startsWith('image/')).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
     if (!accepted.length) return showMessage('Nenhuma imagem encontrada','Escolha arquivos JPG, PNG, WebP ou outra imagem compatível com o navegador.');
     let order = Math.max(-1,...state.activeProject.pages.map(p=>p.order ?? -1)) + 1;
-    accepted.forEach(file => state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob:file,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'}));
+    accepted.forEach(file => {
+      // File herda de Blob, mas alguns WebKit/Safari falham ao serializar o objeto
+      // File diretamente no IndexedDB. Persiste um Blob simples com o mesmo MIME.
+      const imageBlob = file.slice(0, file.size, file.type || 'application/octet-stream');
+      state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'});
+    });
     await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`); await warnIfStorageNearLimit();
   }
   async function importPdfRange(file,start,end) {
