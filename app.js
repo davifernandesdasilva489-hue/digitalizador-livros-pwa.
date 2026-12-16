@@ -188,8 +188,9 @@
     $('pageStatus').textContent = page.reviewed ? 'Conferida manualmente' : page.text ? 'Revisar' : 'Pendente';
     $('pageStatus').className = `status-badge ${page.reviewed ? 'status-reviewed' : page.text ? 'status-ocr' : 'status-pending'}`;
     const img = $('pagePreview');
-    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
+    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>renderPageLayout(page); img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
+    renderPageLayout(page);
     const qualityPanel = $('ocrQualityPanel');
     const qualityStatus = $('ocrQualityStatus');
     const lowWords = $('ocrLowConfidenceWords');
@@ -216,6 +217,7 @@
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
   }
   async function selectPage(id) { state.selectedPageId = id; renderPageList(); renderEditor(); }
+  $('layoutLayerSelect').addEventListener('change',()=>renderPageLayout(selectedPage()));
 
 
   function renderSpellcheckPanel(message) {
@@ -435,6 +437,22 @@
       if (bitmap) bitmap.close();
     }
   }
+  function normalizeOcrLayout(data, imageWidth, imageHeight) {
+    const valid=box=>box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0;
+    const blocks=[],paragraphs=[],lines=[];
+    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:`b${bi}`,bbox:block.bbox,text:String(block.text||'').slice(0,500)});
+      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:`b${bi}p${pi}`,bbox:p.bbox,text:String(p.text||'').slice(0,500)});
+        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:`b${bi}p${pi}l${li}`,bbox:line.bbox,text:String(line.text||'').slice(0,300)});});});});
+    return {source:'tesseract-blocks',imageWidth:Number(imageWidth)||null,imageHeight:Number(imageHeight)||null,blocks,paragraphs,lines,analyzedAt:Date.now()};
+  }
+  function renderPageLayout(page) {
+    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout;
+    const ok=!!(layout?.imageWidth&&layout?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
+    const layer=$('layoutLayerSelect').value||'blocks',items=layout[layer]||[],colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e'},ns='http://www.w3.org/2000/svg';
+    items.forEach((item,i)=>{const r=document.createElementNS(ns,'rect'),b=item.bbox;r.setAttribute('x',b.x0);r.setAttribute('y',b.y0);r.setAttribute('width',b.x1-b.x0);r.setAttribute('height',b.y1-b.y0);r.setAttribute('fill',colors[layer]);r.setAttribute('fill-opacity','.08');r.setAttribute('stroke',colors[layer]);r.setAttribute('stroke-width','3');r.setAttribute('vector-effect','non-scaling-stroke');r.dataset.layoutIndex=String(i+1);overlay.appendChild(r);});
+    $('layoutSummary').textContent=`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR. Análise geométrica, sem classificação editorial.`;
+    const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
+  }
   function lowConfidenceWords(data) {
     return (data.words || [])
       .filter(word => word.text && /[\\p{L}\\p{N}]/u.test(word.text) && Number.isFinite(word.confidence) && word.confidence < 65)
@@ -446,12 +464,12 @@
     let input = blob;
     try { input = await prepareImageForOcr(blob); } catch (_) { /* Usa a imagem original se o pré-processamento não estiver disponível. */ }
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
-    const first = await worker.recognize(input);
+    const first = await worker.recognize(input, {}, {blocks:true});
     let chosen = first;
     let passes = 1;
     if ((first.data.confidence ?? 0) < 75) {
       await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
-      const second = await worker.recognize(input);
+      const second = await worker.recognize(input, {}, {blocks:true});
       passes = 2;
       if ((second.data.confidence ?? 0) > (first.data.confidence ?? 0)) chosen = second;
     }
@@ -474,6 +492,8 @@
         page.ocrPasses = result.passes;
         page.ocrSegmentation = result.segmentation;
         page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
+        const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
+        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
