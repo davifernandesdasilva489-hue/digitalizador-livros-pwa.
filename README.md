@@ -1,4 +1,4 @@
-# Digitalizador de Livros — PWA de teste 0.4.5
+# Digitalizador de Livros — PWA de teste 0.4.6
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -35,7 +35,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Melhorias do OCR, layout e exportação — versão 0.4.5
+## Melhorias do OCR, layout e exportação — versão 0.4.6
 
 - Pré-processamento temporário em escala de cinza, ajuste moderado de contraste e redimensionamento limitado.
 - Comparação adaptativa entre dois modos de segmentação do Tesseract quando a primeira leitura apresenta confiança média baixa.
@@ -61,8 +61,10 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 - A divisão em capítulos é definida pelo campo de capítulo de cada página; ainda não há detector automático de abertura de capítulo.
 - A exportação PDF usa a função de impressão do navegador; selecione “Salvar como PDF” na caixa de impressão do Android/Chrome.
 - A exportação EPUB/PDF reúne os parágrafos das fotografias em fluxo contínuo por capítulo, sem inserir rótulos automáticos como “Captura 1” nem quebras artificiais entre fotos. A diagramação final depende do leitor EPUB ou das configurações de impressão.
+- O aplicativo informa quando uma nova versão do shell foi ativada e oferece um botão para recarregar. O cache do shell é versionado; dependências carregadas de CDNs continuam sujeitas à disponibilidade da rede.
+- O CI testa a abertura offline do shell no Chromium e a inicialização/persistência básica em Firefox e WebKit (motores de navegador; não equivalem a testes completos em iOS/Android físicos).
 - O CI valida um EPUB sintético gerado pela própria aplicação usando o EPUBCheck oficial. Isso verifica a estrutura do arquivo de teste, mas não substitui a inspeção de livros reais exportados pelo usuário em diferentes leitores.
-- Não há armazenamento remoto. Se limpar os dados do navegador ou perder o aparelho sem backup, os projetos locais podem ser perdidos.
+- O aplicativo solicita ao navegador armazenamento persistente quando a API está disponível e avisa quando a estimativa de quota se aproxima de 85%. A decisão de conceder persistência pertence ao navegador. Se limpar os dados do navegador ou perder o aparelho sem backup externo, os projetos locais podem ser perdidos.
 
 ## Componentes de terceiros
 
