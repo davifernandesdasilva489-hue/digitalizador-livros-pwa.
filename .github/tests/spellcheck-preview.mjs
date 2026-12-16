@@ -334,6 +334,45 @@ try {
   await pdfPopup.close();
   console.log('PASS: documento real preparado para PDF contém os textos em sequência, sem rótulos nem quebras por foto.');
 
+  await page.evaluate(() => { window.__generatedDownloadBlobs = []; });
+  await page.locator('#exportHybridEpubButton').click();
+  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('EPUB híbrido gerado') || document.querySelector('#messageDialog')?.open, null, { timeout: 60000 });
+  const hybridFailure=await page.evaluate(()=>{const d=document.querySelector('#messageDialog');return d?.open?{title:document.querySelector('#messageTitle')?.textContent,body:document.querySelector('#messageBody')?.textContent}:null;});
+  if(hybridFailure)throw new Error('Falha na exportação EPUB híbrida: '+JSON.stringify(hybridFailure));
+  const hybridOutput=await page.evaluate(async()=>{
+    const blob=window.__generatedDownloadBlobs?.[0];
+    if(!blob||typeof JSZip==='undefined')throw new Error('O EPUB híbrido não gerou um Blob acessível.');
+    const zip=await JSZip.loadAsync(blob);
+    const names=Object.keys(zip.files);
+    const images=names.filter(name=>/^OEBPS\\/images\\//.test(name));
+    const chapter=await zip.file('OEBPS/chapter-1.xhtml').async('string');
+    const mime=await zip.file('mimetype').async('string');
+    const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
+    for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));
+    return {images,chapter,mime,epubBase64:btoa(binary)};
+  });
+  if(hybridOutput.images.length<4||!hybridOutput.chapter.includes('Abrir imagem original da página')||!hybridOutput.chapter.includes('class="visual-page"')||hybridOutput.mime!=='application/epub+zip'){
+    throw new Error('EPUB híbrido não preservou páginas visuais, imagens originais e transcrição: '+JSON.stringify({images:hybridOutput.images.length,mime:hybridOutput.mime,hasLink:hybridOutput.chapter.includes('Abrir imagem original da página'),hasVisual:hybridOutput.chapter.includes('class="visual-page"')}));
+  }
+  await writeFile('/tmp/digitalizador-livros-hybrid.epub',Buffer.from(hybridOutput.epubBase64,'base64'));
+  console.log('PASS: EPUB híbrido incorporou as imagens da edição e exibiu páginas sem texto como imagem integral.');
+
+  const facsimilePopupPromise=page.waitForEvent('popup',{timeout:30000}).catch(()=>null);
+  await page.locator('#exportFacsimilePdfButton').click();
+  const facsimilePopup=await facsimilePopupPromise;
+  if(!facsimilePopup)throw new Error('A janela para preparar PDF fac-símile não abriu.');
+  await facsimilePopup.waitForFunction(()=>document.querySelectorAll('.scan-page img').length>=4,null,{timeout:30000});
+  const facsimileCheck=await facsimilePopup.evaluate(()=>({
+    count:document.querySelectorAll('.scan-page img').length,
+    allOriginals:[...document.querySelectorAll('.scan-page img')].every(img=>img.src.startsWith('data:image/')),
+    contain:getComputedStyle(document.querySelector('.scan-page img')).objectFit,
+    pageWidth:getComputedStyle(document.querySelector('.scan-page')).width
+  }));
+  if(facsimileCheck.count<4||!facsimileCheck.allOriginals||facsimileCheck.contain!=='contain')throw new Error('PDF fac-símile não preservou as imagens e proporções originais: '+JSON.stringify(facsimileCheck));
+  await facsimilePopup.close();
+  console.log('PASS: PDF fac-símile preparou uma imagem original por página, sem deformar as proporções.');
+
+
   await page.waitForFunction(() => !document.querySelector('#exportHybridEpubButton')?.disabled);
   const hybridDownloadPromise=page.waitForEvent('download',{timeout:30000});
   await page.locator('#exportHybridEpubButton').click();
@@ -495,7 +534,8 @@ try {
   const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
   const epubStart = appSource.indexOf('async function exportEpub()');
   const epubEnd = appSource.indexOf('function exportPdf()', epubStart);
-  const pdfSource = appSource.slice(epubEnd, appSource.indexOf('async function blobToDataUrl', epubEnd));
+  const pdfSourceEnd = appSource.indexOf('async function exportHybridEpub()', epubEnd);
+  const pdfSource = appSource.slice(epubEnd, pdfSourceEnd);
   const epubSource = appSource.slice(epubStart, epubEnd);
   const epubForbidden = ['Captura ${page.order}', 'class="pagebreak"', 'Página ${esc(page.printedPage}'];
   const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page'];
@@ -503,6 +543,12 @@ try {
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
   if (!epubSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))') || !pdfSource.includes('group.pages.flatMap(page=>pageExportParagraphs(page))')) throw new Error('Exportação não está usando o reconstrutor de parágrafos com fallback seguro.');
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
+  if (!appSource.includes('visualRecognition') || !appSource.includes('async function exportHybridEpub') || !appSource.includes('async function exportFacsimilePdf')) {
+    throw new Error('A classificação conservadora de páginas visuais ou os exportadores de preservação integral estão ausentes.');
+  }
+  if (!appSource.includes('exportHybridEpubButton') || !appSource.includes('exportFacsimilePdfButton')) {
+    throw new Error('Os controles das exportações com preservação visual não estão conectados.');
+  }
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
 
   const swSource = await readFile(path.join(root, 'sw.js'), 'utf8');
