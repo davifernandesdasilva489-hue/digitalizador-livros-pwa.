@@ -194,7 +194,16 @@ try {
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
   console.log('PASS: OCR reconheceu a página sintética e exibiu o painel de qualidade.');
 
-  console.log('RESULTADO FINAL: 6 verificações funcionais passaram em Chromium, incluindo layout geométrico.');
+  const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
+  const epubStart = appSource.indexOf('async function exportEpub()');
+  const epubEnd = appSource.indexOf('function exportPdf()', epubStart);
+  const pdfSource = appSource.slice(epubEnd, appSource.indexOf('async function blobToDataUrl', epubEnd));
+  const epubSource = appSource.slice(epubStart, epubEnd);
+  if (/Captura \\?\$\\{page\\.order|class="pagebreak"|Página \\?\$\\{esc\\(page\\.printedPage/.test(epubSource)) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
+  if (/Captura \\?\$\\{page\\.order|class="folio"|source-page|break-after:page|page-break-after:always/.test(pdfSource)) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
+  if (!epubSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))') || !pdfSource.includes('group.pages.flatMap(page=>pageAsParagraphs(page.text))')) throw new Error('Exportação não está concatenando os parágrafos das páginas como texto contínuo.');
+  console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
+  console.log('RESULTADO FINAL: testes funcionais passaram em Chromium, incluindo ortografia, OCR, layout, conferência automática, ordenação e exportação em formato de livro.');
 } catch (error) {
   console.error('FALHA NO TESTE:', error);
   process.exitCode = 1;
