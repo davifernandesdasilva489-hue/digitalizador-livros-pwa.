@@ -332,6 +332,56 @@ try {
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
 
+
+  // Exercita a leitura e rasterização de um PDF sintético pelo PDF.js atualizado.
+  const pdfStream = 'BT /F1 24 Tf 72 750 Td (DIGITALIZADOR PDF CHECK) Tj ET';
+  const pdfObjects = [
+    '1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n',
+    '2 0 obj\\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\\nendobj\\n',
+    '3 0 obj\\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\\nendobj\\n',
+    '4 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\\nendobj\\n',
+    '5 0 obj\\n<< /Length ' + Buffer.byteLength(pdfStream, 'ascii') + ' >>\\nstream\\n' + pdfStream + '\\nendstream\\nendobj\\n'
+  ];
+  let pdfSource = '%PDF-1.4\\n';
+  const pdfOffsets = [0];
+  for (const object of pdfObjects) {
+    pdfOffsets.push(Buffer.byteLength(pdfSource, 'binary'));
+    pdfSource += object;
+  }
+  const pdfXrefOffset = Buffer.byteLength(pdfSource, 'binary');
+  pdfSource += 'xref\\n0 ' + (pdfObjects.length + 1) + '\\n0000000000 65535 f \\n';
+  for (const offset of pdfOffsets.slice(1)) pdfSource += String(offset).padStart(10, '0') + ' 00000 n \\n';
+  pdfSource += 'trailer\\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + pdfXrefOffset + '\\n%%EOF';
+  const pdfPath='/tmp/digitalizador-pdf-security-test.pdf';
+  await writeFile(pdfPath, Buffer.from(pdfSource, 'binary'));
+  await page.locator('#pdfInput').setInputFiles(pdfPath);
+  await page.locator('#pdfRangeDialog').waitFor({ state: 'visible', timeout: 30000 });
+  const pdfRangeText=await page.locator('#pdfRangeInfo').textContent();
+  if (!pdfRangeText?.includes('1 páginas detectadas')) throw new Error('PDF.js não identificou a página sintética: ' + pdfRangeText);
+  await page.locator('#pdfStartInput').fill('1');
+  await page.locator('#pdfEndInput').fill('1');
+  await page.locator('#pdfRangeForm button[type="submit"]').click();
+  await page.locator('#pdfRangeDialog').waitFor({ state: 'hidden', timeout: 15000 });
+  await page.waitForFunction(async () => {
+    const request=indexedDB.open('digitalizador-livros-local',4);
+    const db=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
+    const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
+    db.close();
+    const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
+    return project?.pages.some(item=>item.sourcePdfPage===1 && item.imageBlob instanceof Blob && item.imageBlob.size>100);
+  }, null, { timeout: 30000 });
+  const importedPdfPage=await page.evaluate(async()=>{
+    const request=indexedDB.open('digitalizador-livros-local',4);
+    const db=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});
+    const projects=await new Promise((resolve,reject)=>{const query=db.transaction('projects').objectStore('projects').getAll();query.onsuccess=()=>resolve(query.result);query.onerror=()=>reject(query.error)});
+    db.close();
+    const project=projects.find(item=>item.title==='TESTE AUTOMATIZADO VERO (cópia)');
+    const page=project?.pages.find(item=>item.sourcePdfPage===1);
+    return {filename:page?.filename,blobSize:page?.imageBlob?.size||0,pageCount:project?.pages.length||0};
+  });
+  if(importedPdfPage.pageCount!==4||importedPdfPage.blobSize<100) throw new Error('A importação PDF não persistiu a imagem rasterizada: '+JSON.stringify(importedPdfPage));
+  console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
+
   if (pageErrors.length) throw new Error('Erros JavaScript no navegador: ' + pageErrors.join(' | '));
   const appSource = await readFile(path.join(root, 'app.js'), 'utf8');
   const epubStart = appSource.indexOf('async function exportEpub()');
