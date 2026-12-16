@@ -27,7 +27,7 @@
     lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     return lib;
   }
-  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', 'Tesseract'); }
+  async function ensureTesseract() { return loadExternalScript('Tesseract.js', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', 'Tesseract'); }
   async function ensureJSZip() { return loadExternalScript('JSZip', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip'); }
 
   async function loadVeroAsset(filename) {
@@ -549,10 +549,10 @@
         // As fotos são fontes da transcrição, não elementos editoriais do livro:
         // não inserir rótulos "Captura", fólios automáticos nem quebras entre fotos.
         const content=group.pages.flatMap(page=>pageAsParagraphs(page.text)).map(p=>`<p>${esc(p)}</p>`).join('');
-        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
+        const xhtml=`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>${esc(group.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${esc(group.title)}</h1>${content}</body></html>`;
         oebps.file(filename,xhtml);manifest.push(`<item id="${id}" href="${filename}" media-type="application/xhtml+xml"/>`);spine.push(`<itemref idref="${id}"/>`);chapterLinks.push(`<li><a href="${filename}">${esc(group.title)}</a></li>`);
       }
-      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
+      oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
       const identifier=`urn:uuid:${project.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(project.title)}</dc:title><dc:language>pt-BR</dc:language>${project.author?`<dc:creator>${esc(project.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
       oebps.file('content.opf',opf);
