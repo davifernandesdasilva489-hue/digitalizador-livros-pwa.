@@ -18,7 +18,7 @@ permissions:
 jobs:
   chromium-e2e:
     name: E2E no Chromium (dados sintéticos)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Baixar o código da branch
@@ -39,6 +39,7 @@ jobs:
       - name: Validar sintaxe JavaScript
         run: |
           node --check app.js
+          node --check sw.js
           node --check .github/tests/spellcheck-preview.mjs
           node --check .github/tests/browser-smoke.mjs
 
@@ -67,7 +68,7 @@ jobs:
 
   browser-smoke:
     name: Compatibilidade - ${{ matrix.browser }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false

@@ -215,6 +215,7 @@ try {
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
+  await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Páginas organizadas automaticamente'), null, { timeout: 15000 });
   const ordered=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages.filter(p=>p.id.startsWith('ordem-')).sort((a,b)=>a.order-b.order).map(p=>p.filename)});
   if(ordered.join('|')!=='pagina-2.jpg|pagina-10.jpg')throw new Error('Ordenação natural incorreta: '+ordered.join(', '));
   console.log('PASS: organização automática ordenou arquivos sem exigir número impresso.');
@@ -436,6 +437,21 @@ try {
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   console.log('PASS: EPUB e PDF não incluem rótulos de captura, fólios artificiais nem quebras entre fotos; texto segue em fluxo contínuo.');
 
+  const swSource = await readFile(path.join(root, 'sw.js'), 'utf8');
+  for (const required of [
+    'digitalizador-processing-assets-v1',
+    'tesseract',
+    '@7',
+    'jszip@3',
+    'pdf'
+  ]){
+    if (!swSource.includes(required)) throw new Error('O cache offline não contempla a dependência fixada: ' + required);
+  }
+  if (!swSource.includes('if (cached) return cached;') || !swSource.includes('await cache.put(request, response.clone())')) {
+    throw new Error('O Service Worker não implementa reutilização/cache das dependências de processamento.');
+  }
+  console.log('PASS: Service Worker contempla somente dependências públicas com versões/commits fixados.');
+
   // Confere que o shell é instalado no Service Worker e reabre sem rede.
   const offlineContext = await browser.newContext();
   try {
@@ -443,8 +459,30 @@ try {
     await offlinePage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
     await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
     await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 });
+    // Exercita o cache de uma dependência CDN real, não apenas o shell local.
+    const dependencyUrl = 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/package.json';
+    const onlineDependency = await offlinePage.evaluate(async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Não foi possível baixar o recurso de teste online: HTTP ' + response.status);
+      const body = await response.text();
+      const cache = await caches.open('digitalizador-processing-assets-v1');
+      const stored = await cache.match(url);
+      return { body, stored: Boolean(stored) };
+    }, dependencyUrl);
+    if (!onlineDependency.stored || !onlineDependency.body.includes('"name"')) {
+      throw new Error('A dependência CDN não foi guardada no cache de processamento.');
+    }
     await offlineContext.setOffline(true);
     await offlinePage.reload({ waitUntil: 'load', timeout: 20000 });
+    const offlineDependency = await offlinePage.evaluate(async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Resposta CDN indisponível offline: HTTP ' + response.status);
+      return response.text();
+    }, dependencyUrl);
+    if (offlineDependency !== onlineDependency.body) {
+      throw new Error('A resposta da dependência CDN offline difere da cópia armazenada.');
+    }
+    console.log('PASS: uma dependência CDN versionada foi armazenada e reutilizada sem rede.');
     if (await offlinePage.title() !== 'Digitalizador de Livros') {
       throw new Error('O shell não reabriu offline a partir do cache do Service Worker.');
     }

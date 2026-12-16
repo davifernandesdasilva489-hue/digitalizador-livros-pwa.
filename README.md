@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.9
+# Digitalizador de Livros — beta 0.4.10
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -10,7 +10,7 @@ Aplicativo web instalável para Android, com interface em português e visual es
 - Não há cadastro, sincronização na nuvem, notificações push ou painel administrativo nesta versão. Esses recursos exigem uma camada de servidor/autenticação e não devem ser simulados com um cadastro falso.
 - O OCR usa Tesseract.js 7.0.0 no próprio navegador. No primeiro uso, é necessário estar conectado à internet para carregar a biblioteca, o motor WebAssembly e o pacote de dados português `@tesseract.js-data/por` (4.0.0_best_int). O host antigo `tessdata.projectnaptha.com` foi descontinuado pelo projeto e não é mais utilizado. O primeiro processamento pode demorar e consumir memória/bateria, especialmente com PDFs longos.
 - A revisão ortográfica é opcional e usa o VERO pt-BR no formato Hunspell, com o motor JavaScript Typo.js. Na primeira verificação, o aplicativo baixa cerca de 5,3 MB dos arquivos de idioma e os guarda no IndexedDB deste aparelho. Depois de baixados, esses arquivos podem ser reutilizados sem conexão. As sugestões nunca são aplicadas automaticamente; nomes próprios, termos técnicos, palavras estrangeiras e grafias antigas podem ser sinalizados.
-- PDF.js 6.5.438 e JSZip 3.10.2 também são carregados de CDNs públicas. A importação de PDF desativa explicitamente a avaliação de código do PDF.js (`isEvalSupported:false`) para reduzir risco de execução de JavaScript embutido em arquivos maliciosos. A interface básica é armazenada em cache pelo service worker, mas o primeiro uso das bibliotecas de processamento requer rede.
+- PDF.js 6.5.438 e JSZip 3.10.2 também são carregados de CDNs públicas. A importação de PDF desativa explicitamente a avaliação de código do PDF.js (`isEvalSupported:false`) para reduzir risco de execução de JavaScript embutido em arquivos maliciosos. Desde a beta 0.4.10, o service worker armazena em um cache separado as dependências públicas com URLs e versões fixadas (Tesseract.js e núcleo/WASM, PDF.js e JSZip). Depois que cada recurso é baixado com sucesso, novas utilizações podem reaproveitar a cópia sem rede. O primeiro download ainda exige internet; disponibilidade offline depende de os recursos já terem sido carregados e de o navegador manter o cache.
 - Antes do OCR, o aplicativo gera uma cópia temporária em escala de cinza com contraste moderadamente ajustado; a fotografia original não é alterada. O OCR tenta primeiro o modo de coluna e, quando a confiança média fica abaixo de 75%, compara uma segunda leitura no modo de bloco uniforme. A leitura com maior confiança é mantida. Até 20 palavras com confiança inferior a 65% são sinalizadas para conferência. Essas porcentagens são estimativas do Tesseract, não garantias de acerto.
 - A conferência automática analisa a presença de imagem e texto, confiança do OCR e padrões suspeitos. Ela não comprova fidelidade da transcrição: compare cada página com a fotografia antes de registrar a revisão visual.
 - Não suba fotos de livros, PDFs, transcrições ou backups para o repositório público. Publique somente os arquivos do aplicativo.
@@ -34,6 +34,12 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Cache das dependências de processamento — versão 0.4.10
+
+- O shell do aplicativo e as dependências públicas com URLs versionadas usam caches separados. Atualizar o shell não remove o cache das bibliotecas/modelos.
+- Recursos executáveis de processamento são armazenados após uma resposta HTTP bem-sucedida. Os dados de idioma do Tesseract e o dicionário VERO permanecem em seus armazenamentos IndexedDB, evitando duplicação no Cache API. Falha de quota não interrompe o uso online, mas pode impedir reutilização offline.
+- Isso melhora o uso após a primeira carga, mas não promete OCR/PDF offline em um dispositivo novo nem após limpeza dos dados do navegador.
 
 ## Melhorias de exportação — versão 0.4.9
 
