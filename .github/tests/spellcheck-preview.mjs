@@ -363,7 +363,7 @@ try {
   await page.locator('#pdfRangeForm button[type="submit"]').click();
   try {
     await page.waitForFunction(() => {
-      const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s).');
+      const success = document.querySelector('#toast')?.textContent.includes('1 página(s) importada(s) do PDF.');
       const failure = document.querySelector('#messageDialog')?.open;
       return success || failure;
     }, null, { timeout: 30000 });
