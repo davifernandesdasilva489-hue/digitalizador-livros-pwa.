@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.8
+# Digitalizador de Livros — beta 0.4.9
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +34,12 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Melhorias de exportação — versão 0.4.9
+
+- EPUB e PDF aproveitam a divisão de parágrafos retornada pela estrutura geométrica do Tesseract quando o texto dessas regiões ainda corresponde à transcrição editável.
+- Se a pessoa corrigir a transcrição, ou se o texto geométrico estiver incompleto/desatualizado, a exportação usa o texto editado e o método anterior de separação como fallback. Isso evita que os dados antigos do OCR sobrescrevam correções manuais.
+- O teste funcional cria uma página sintética com duas unidades de parágrafo separadas apenas por uma linha simples e verifica que EPUB e PDF preservam a separação. Também verifica que o texto editado prevalece sobre caixas de OCR desatualizadas.
 
 ## Melhorias do OCR, layout e exportação — versão 0.4.7
 
