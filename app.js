@@ -880,7 +880,10 @@ $('visualRegionList').addEventListener('click',event=>{
     const dialog=$('visualRegionEditorDialog');if(dialog.open)dialog.close();
   }
   async function saveVisualRegionEditor(){
-    const editor=state.visualEditor;if(!editor?.bbox)return;const b=editor.bbox,w=editor.bitmap.width,h=editor.bitmap.height;
+    const editor=state.visualEditor;if(!editor?.bbox)return;
+    const coordinateValues=['visualRegionX0','visualRegionY0','visualRegionX1','visualRegionY1'].map(id=>$(id).value.trim()===''?NaN:Number($(id).value));
+    if(coordinateValues.every(Number.isFinite)){const [x0,y0,x1,y1]=coordinateValues;editor.bbox={x0,y0,x1,y1};}
+    const b=editor.bbox,w=editor.bitmap.width,h=editor.bitmap.height;
     if(b.x0<0||b.y0<0||b.x1>w||b.y1>h||b.x1-b.x0<12||b.y1-b.y0<12)return showMessage('Recorte inválido','A região precisa ter pelo menos 12 × 12 pixels e permanecer dentro da fotografia.');
     const page=editor.page;
     if(editor.mode==='add'){
