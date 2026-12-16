@@ -65,7 +65,7 @@ try {
         const db = opening.result;
         if (!db.objectStoreNames.contains('resources')) {
           db.close();
-          reject(new Error(`O object store separado de recursos não foi criado. Diagnóstico: DB_VERSION=${db.version}; stores=[${Array.from(db.objectStoreNames).join(', ')}]; databases=${JSON.stringify(await indexedDB.databases().catch(error => ({error: error.message})))}`));
+          reject(new Error(`O object store separado de recursos não foi criado. Diagnóstico: DB_VERSION=${db.version}; stores=[${Array.from(db.objectStoreNames).join(', ')}]; databases=indisponivel; versão e stores acima`));
           return;
         }
         const tx = db.transaction('projects', 'readwrite');
@@ -183,7 +183,7 @@ try {
   await page.locator('#ocrQualityPanel').waitFor({ state: 'visible', timeout: 30000 });
   const ocrText = await page.locator('#pageTextInput').inputValue();
   if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
-  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local',2);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
+  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 4);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
   if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
   await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
