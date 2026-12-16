@@ -6,6 +6,7 @@ on:
       - feature/vero-ptbr-spellcheck
       - feature/contextual-ocr-assist
       - feature/page-layout-analysis
+      - main
   pull_request:
     branches:
       - main
