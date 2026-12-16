@@ -336,22 +336,22 @@ try {
   // Exercita a leitura e rasterização de um PDF sintético pelo PDF.js atualizado.
   const pdfStream = 'BT /F1 24 Tf 72 750 Td (DIGITALIZADOR PDF CHECK) Tj ET';
   const pdfObjects = [
-    '1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n',
-    '2 0 obj\\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\\nendobj\\n',
-    '3 0 obj\\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\\nendobj\\n',
-    '4 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\\nendobj\\n',
-    '5 0 obj\\n<< /Length ' + Buffer.byteLength(pdfStream, 'ascii') + ' >>\\nstream\\n' + pdfStream + '\\nendstream\\nendobj\\n'
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '5 0 obj\n<< /Length ' + Buffer.byteLength(pdfStream, 'ascii') + ' >>\nstream\n' + pdfStream + '\nendstream\nendobj\n'
   ];
-  let generatedPdfSource = '%PDF-1.4\\n';
+  let generatedPdfSource = '%PDF-1.4\n';
   const pdfOffsets = [0];
   for (const object of pdfObjects) {
     pdfOffsets.push(Buffer.byteLength(generatedPdfSource, 'binary'));
     generatedPdfSource += object;
   }
   const pdfXrefOffset = Buffer.byteLength(generatedPdfSource, 'binary');
-  generatedPdfSource += 'xref\\n0 ' + (pdfObjects.length + 1) + '\\n0000000000 65535 f \\n';
-  for (const offset of pdfOffsets.slice(1)) generatedPdfSource += String(offset).padStart(10, '0') + ' 00000 n \\n';
-  generatedPdfSource += 'trailer\\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + pdfXrefOffset + '\\n%%EOF';
+  generatedPdfSource += 'xref\n0 ' + (pdfObjects.length + 1) + '\n0000000000 65535 f \n';
+  for (const offset of pdfOffsets.slice(1)) generatedPdfSource += String(offset).padStart(10, '0') + ' 00000 n \n';
+  generatedPdfSource += 'trailer\n<< /Size ' + (pdfObjects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + pdfXrefOffset + '\n%%EOF';
   const pdfPath='/tmp/digitalizador-pdf-security-test.pdf';
   await writeFile(pdfPath, Buffer.from(generatedPdfSource, 'binary'));
   await page.locator('#pdfInput').setInputFiles(pdfPath);
