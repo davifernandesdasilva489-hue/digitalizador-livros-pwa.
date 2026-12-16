@@ -344,7 +344,7 @@ try {
     if(!blob||typeof JSZip==='undefined')throw new Error('O EPUB híbrido não gerou um Blob acessível.');
     const zip=await JSZip.loadAsync(blob);
     const names=Object.keys(zip.files);
-    const images=names.filter(name=>/^OEBPS\\/images\\//.test(name));
+    const images=names.filter(name=>name.startsWith('OEBPS/images/'));
     const chapter=await zip.file('OEBPS/chapter-1.xhtml').async('string');
     const mime=await zip.file('mimetype').async('string');
     const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
