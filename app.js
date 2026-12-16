@@ -134,11 +134,21 @@
   }
   function selectedPage() { return state.activeProject?.pages.find(p => p.id === state.selectedPageId) || null; }
   function updateProgress() {
-    const pages = state.activeProject?.pages || []; const reviewed = pages.filter(p => p.reviewed).length;
-    const percent = pages.length ? reviewed / pages.length * 100 : 0;
-    $('reviewProgress').style.width = `${percent}%`;
-    $('reviewProgressText').textContent = `${reviewed} de ${pages.length} páginas conferidas`;
+    const pages=state.activeProject?.pages||[],checked=pages.filter(p=>p.autoCheck?.status).length;
+    $('reviewProgress').style.width=`${pages.length?checked/pages.length*100:0}%`;
+    $('reviewProgressText').textContent=`${checked} de ${pages.length} páginas analisadas automaticamente`;
   }
+  function analyzePage(page) {
+    const issues=[],text=String(page.text||'').trim();
+    if(!page.imageBlob)issues.push('Imagem original ausente.');
+    if(!text)issues.push('Nenhum texto reconhecido ou digitado.');
+    if(Number.isFinite(page.ocrConfidence)&&page.ocrConfidence<70)issues.push('Confiança média do OCR abaixo de 70%.');
+    if((page.ocrLowConfidenceWords||[]).length)issues.push(`${page.ocrLowConfidenceWords.length} palavra(s) com baixa confiança.`);
+    detectFlags(text).forEach(flag=>issues.push(flag));
+    page.autoCheck={status:issues.length?'needs-attention':'passed',issues,checkedAt:Date.now(),wordCount:words(text)};
+    return page.autoCheck;
+  }
+  function analyzeProjectPages(project=state.activeProject){if(!project)return;project.pages.forEach(analyzePage);updateProgress();}
   function renderWorkspaceHeader() {
     const project = state.activeProject; if (!project) return;
     $('workspaceTitle').textContent = project.title;
@@ -212,7 +222,7 @@
         lowWords.appendChild(li);
       }
     }
-    const flags = detectFlags(page.text || ''); const warning = $('pageWarnings');
+    const check=page.autoCheck||analyzePage(page); $('autoCheckPanel').classList.remove('hidden'); $('autoCheckStatus').textContent=check.status==='passed'?'Verificações automáticas sem alertas. Isso não comprova fidelidade da transcrição.':'Atenção: '+check.issues.length+' ponto(s) precisam ser avaliados.'; $('autoCheckIssues').replaceChildren(); check.issues.forEach(issue=>{const li=document.createElement('li');li.textContent=issue;$('autoCheckIssues').appendChild(li);});\n    const flags = detectFlags(page.text || ''); const warning = $('pageWarnings');
     warning.classList.toggle('hidden', flags.length === 0);
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
   }
@@ -361,7 +371,7 @@
   function updateCurrentPageFromForm() {
     const page = selectedPage(); if (!page) return;
     page.printedPage = $('printedPageInput').value.trim(); page.chapter = $('chapterInput').value.trim() || 'Capítulo 1'; page.text = $('pageTextInput').value;
-    page.reviewed = false; page.status = page.text.trim() ? 'revisar' : 'pendente';
+    page.reviewed = false; page.status = page.text.trim() ? 'revisar' : 'pendente'; analyzePage(page);
   }
   async function saveCurrentPage() {
     if (!selectedPage()) return;
@@ -493,25 +503,24 @@
         page.ocrSegmentation = result.segmentation;
         page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
         const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
-        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
+        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height); analyzePage(page);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
-      $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s).`;
+      analyzeProjectPages(); $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s) e analisada(s).`;
       renderPageList(); renderEditor(); showToast('OCR concluído. Confira os trechos sinalizados e compare a transcrição com a imagem.');
     } catch (error) {
       showMessage('Não foi possível concluir o OCR',`${error.message || error}\n\nAs páginas já processadas foram salvas. Você pode tentar novamente depois.`);
     } finally { setBusy(false); setTimeout(()=>$('ocrProgressWrap').classList.add('hidden'),2500); }
   }
   async function sortByPrintedPage() {
-    const pages=state.activeProject.pages; const nums=pages.map(p=>String(p.printedPage||'').trim());
-    if (pages.length<2 || nums.some(n=>!/^\d+$/.test(n)) || new Set(nums).size!==nums.length) {
-      return showMessage('Não foi possível ordenar automaticamente','Preencha o fólio impresso de todas as páginas com números únicos. Se houver páginas romanas, sem número ou repetidas, confira a sequência manualmente.');
-    }
-    pages.sort((a,b)=>Number(a.printedPage)-Number(b.printedPage)); pages.forEach((p,i)=>p.order=i);
-    await saveProject(); renderPageList(); showToast('Páginas ordenadas pelo fólio impresso.');
+    const pages=state.activeProject.pages;
+    if(pages.length<2)return showToast('Adicione pelo menos duas páginas para organizar.');
+    pages.sort((a,b)=>String(a.filename||'').localeCompare(String(b.filename||''),'pt-BR',{numeric:true,sensitivity:'base'})||(a.sourcePdfPage||0)-(b.sourcePdfPage||0));
+    pages.forEach((page,index)=>page.order=index);
+    await saveProject();renderPageList();showToast('Páginas organizadas automaticamente pelo nome dos arquivos e pela sequência de origem do PDF.');
   }
-  function pageAsParagraphs(text) {
+    function pageAsParagraphs(text) {
     return String(text||'').trim().split(/\n\s*\n+/).map(p=>p.replace(/\s*\n\s*/g,' ').trim()).filter(Boolean);
   }
   function buildBookHtml(project) {
