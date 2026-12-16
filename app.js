@@ -633,7 +633,7 @@
     const button=$('detectVisualRegionsButton');button.disabled=true;button.textContent='Analisando…';
     try{
       const result=await detectEditorialVisualRegions(page);
-      page.visualRegions=result.regions;page.visualAnalysis={method:result.method,detectedAt:result.detectedAt,candidateCount:result.candidateCount};
+      page.visualRegions=result.regions;page.visualAnalysis={method:result.method,detectedAt:result.detectedAt,candidateCount:result.candidateCount,imageWidth:result.imageWidth,imageHeight:result.imageHeight};
       await saveProject();renderPageLayout(page);await renderVisualRegionPanel(page);
       showToast(result.regions.length+' região(ões) visual(is) sugerida(s). Revise os recortes.');
     }catch(error){showMessage('Falha na análise visual',error.message||String(error));}
@@ -649,7 +649,7 @@
         $('visualProgress').style.width=String(Math.round(i/pages.length*100))+'%';
         $('visualProgressText').textContent='Analisando elementos gráficos '+(i+1)+' de '+pages.length+'…';
         const result=await detectEditorialVisualRegions(pages[i]);
-        pages[i].visualRegions=result.regions;pages[i].visualAnalysis={method:result.method,detectedAt:result.detectedAt,candidateCount:result.candidateCount};
+        pages[i].visualRegions=result.regions;pages[i].visualAnalysis={method:result.method,detectedAt:result.detectedAt,candidateCount:result.candidateCount,imageWidth:result.imageWidth,imageHeight:result.imageHeight};
         await saveProject();
         if(pages[i].id===state.selectedPageId)await renderVisualRegionPanel(pages[i]);
       }
@@ -703,12 +703,12 @@
     if(bitmap)bitmap.close();
   }
   function renderPageLayout(page) {
-    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout;
-    const ok=!!(layout?.imageWidth&&layout?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
+    const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page?.ocrLayout,dims=layout||page?.visualAnalysis;
+    const ok=!!(dims?.imageWidth&&dims?.imageHeight);panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
     const layer=$('layoutLayerSelect').value||'blocks',items=layer==='visual'?(page.visualRegions||[]):(layout[layer]||[]),colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visual:'#f39a55'},ns='http://www.w3.org/2000/svg';
     items.forEach((item,i)=>{const r=document.createElementNS(ns,'rect'),b=item.bbox;r.setAttribute('x',b.x0);r.setAttribute('y',b.y0);r.setAttribute('width',b.x1-b.x0);r.setAttribute('height',b.y1-b.y0);r.setAttribute('fill',colors[layer]);r.setAttribute('fill-opacity','.08');r.setAttribute('stroke',colors[layer]);r.setAttribute('stroke-width','3');r.setAttribute('vector-effect','non-scaling-stroke');r.dataset.layoutIndex=String(i+1);overlay.appendChild(r);});
-    $('layoutSummary').textContent=layer==='visual'?`${items.length} região(ões) candidata(s) de elementos gráficos. Revise os recortes abaixo antes de exportar.`:`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR.`;
-    const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${layout.imageWidth} ${layout.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
+    $('layoutSummary').textContent=layer==='visual'?`${items.length} região(ões) candidata(s) de elementos gráficos. Revise os recortes abaixo antes de exportar.`:layout?`${layout.blocks.length} região(ões), ${layout.paragraphs.length} parágrafo(s) e ${layout.lines.length} linha(s) retornados pelo OCR.`:'Análise visual concluída; nenhum texto OCR foi detectado nesta página.';
+    const img=$('pagePreview');if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=`${Math.round(img.naturalWidth*scale)}px`;stage.style.height=`${Math.round(img.naturalHeight*scale)}px`;overlay.setAttribute('viewBox',`0 0 ${dims.imageWidth} ${dims.imageHeight}`);overlay.setAttribute('preserveAspectRatio','none');}
   }
   function lowConfidenceWords(data) {
     // Tesseract.js 6+ retorna palavras dentro das linhas dos blocos, em vez
