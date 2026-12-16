@@ -493,7 +493,7 @@ try {
       pages:(project?.pages||[]).map(item=>({filename:item.filename,sourcePdfPage:item.sourcePdfPage,imageBytes:item.imageBuffer?.byteLength||item.imageBlob?.size||0}))
     };
   });
-  if(importedPdfPage.pageCount!==6||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
+  if(importedPdfPage.pageCount!==7||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
     throw new Error('A importação PDF não persistiu a imagem rasterizada. Estado do IndexedDB após o toast de sucesso: '+JSON.stringify(importedPdfPage));
   }
   console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
