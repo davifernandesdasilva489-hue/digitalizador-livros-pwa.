@@ -302,9 +302,12 @@ try {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
   await page.locator('#restoreInput').setInputFiles(backupPath);
-  const restoredCard = page.locator('.project-card').filter({ hasText: 'TESTE AUTOMATIZADO VERO (cópia)' });
-  await restoredCard.waitFor({ state: 'visible', timeout: 20000 });
-  await restoredCard.click();
+  await page.waitForFunction(
+    () => document.querySelector('#workspaceView')?.classList.contains('active') &&
+      document.querySelector('#workspaceTitle')?.textContent === 'TESTE AUTOMATIZADO VERO (cópia)',
+    null,
+    { timeout: 20000 }
+  );
   const restoredProject = await page.evaluate(async () => {
     const request = indexedDB.open('digitalizador-livros-local', 4);
     const db = await new Promise((resolve, reject) => {
