@@ -100,8 +100,13 @@
                 <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
-              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">Caixas baseadas nas coordenadas do Tesseract. Não identificam imagens, títulos, legendas ou funções editoriais.</p></div>
+              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option><option value="visual">Elementos gráficos</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">As caixas mostram texto reconhecido ou regiões visuais sugeridas. As regiões visuais são candidatas e precisam de revisão.</p></div>
               <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Original da edição preservado</strong><p id="visualPreservationStatus"></p></div></div>
+              <div id="visualRegionPanel" class="visual-region-panel hidden">
+                <div class="visual-region-heading"><div><strong>Elementos gráficos desta página</strong><p>Revise os recortes sugeridos. Só as regiões marcadas entram no EPUB e no PDF.</p></div><button id="detectVisualRegionsButton" class="button button-secondary button-small" type="button">Analisar esta página</button></div>
+                <p id="visualRegionSummary" class="page-layout-summary"></p>
+                <div id="visualRegionList" class="visual-region-list"></div>
+              </div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
               <div id="autoCheckPanel" class="auto-check-panel hidden" aria-live="polite"><strong>Conferência automática</strong><p id="autoCheckStatus"></p><ul id="autoCheckIssues"></ul><small>O sistema verifica dados e sinais de possível problema. A conferência automática não substitui a comparação visual com a fotografia.</small></div>
@@ -142,8 +147,13 @@
               <button id="sortPagesButton" class="button button-outline button-wide" type="button">Organizar automaticamente</button>
             </article>
             <article class="tool-card">
-              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Escolha texto refluível ou versões que preservam as páginas originais, com ilustrações, logotipos, vinhetas e diagramação.</p>
-              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">EPUB refluível</button><button id="exportPdfButton" class="button button-outline" type="button">PDF de texto</button><button id="exportHybridEpubButton" class="button button-secondary" type="button">EPUB híbrido</button><button id="exportFacsimilePdfButton" class="button button-outline" type="button">PDF fac-símile</button></div>
+              <div class="tool-icon green">✧</div><h3>Reconhecer elementos gráficos</h3><p>Procura ilustrações, logotipos, vinhetas e ornamentos fora das linhas de texto. Revise os recortes antes de exportar.</p>
+              <button id="analyseVisualsButton" class="button button-outline button-wide" type="button">Analisar todas as páginas</button>
+              <div class="task-progress hidden" id="visualProgressWrap"><div class="progress-track"><span id="visualProgress"></span></div><small id="visualProgressText">Preparando análise visual…</small></div>
+            </article>
+            <article class="tool-card">
+              <div class="tool-icon green">⇩</div><h3>Exportar livro</h3><p>Gera texto refluível com os recortes gráficos aprovados, posicionados na sequência do conteúdo.</p>
+              <div class="export-buttons"><button id="exportEpubButton" class="button button-secondary" type="button">EPUB editorial</button><button id="exportPdfButton" class="button button-outline" type="button">PDF editorial</button></div>
             </article>
           </div>
           <div class="workspace-footer-actions"><button id="backupButton" class="text-button" type="button">Baixar backup do projeto</button><label for="restoreInput" class="text-button">Restaurar backup</label><input id="restoreInput" type="file" accept="application/json,.json" class="visually-hidden"><button id="deleteProjectButton" class="text-button danger-text" type="button">Excluir projeto inteiro</button></div>
@@ -151,7 +161,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.12</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.13</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">
