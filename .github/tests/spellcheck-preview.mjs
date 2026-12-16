@@ -40,12 +40,25 @@ try {
   page.setDefaultTimeout(180000);
 
   const pageErrors = [];
+  const consoleMessages = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') consoleMessages.push(message.text()); });
 
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
   if (await page.title() !== 'Digitalizador de Livros') throw new Error('A página inicial não carregou corretamente.');
 
-  await page.waitForFunction(() => document.querySelector('#newProjectButton') && !document.querySelector('#newProjectButton').disabled, null, { timeout: 20000 });
+  try {
+    await page.waitForFunction(() => document.querySelector('#newProjectButton') && !document.querySelector('#newProjectButton').disabled, null, { timeout: 20000 });
+  } catch (error) {
+    const startup = await page.evaluate(async () => ({
+      readyState: document.readyState,
+      buttonDisabled: document.querySelector('#newProjectButton')?.disabled,
+      messageDialogOpen: document.querySelector('#messageDialog')?.open,
+      messageText: document.querySelector('#messageDialog')?.innerText || '',
+      databases: typeof indexedDB.databases === 'function' ? await indexedDB.databases().catch(e => ({error:e.message})) : 'API indisponível'
+    }));
+    throw new Error(`A aplicação não liberou a criação de projetos. Diagnóstico: ${JSON.stringify(startup)}; pageErrors=${JSON.stringify(pageErrors)}; consoleErrors=${JSON.stringify(consoleMessages)}; original=${error.message}`);
+  }
   await page.locator('#newProjectButton').click();
   // Em Chromium headless, aguarda explicitamente o estado aberto do <dialog>.
   // Se o clique não o abrir, invoca showModal como fallback para manter o teste
