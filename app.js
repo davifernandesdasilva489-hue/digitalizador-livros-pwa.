@@ -612,16 +612,16 @@
     return {pages,groups};
   }
   async function exportEpub() {
-    const project = state.activeProject;
-    if (!state.activeProject?.pages.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
+    const bookProject = state.activeProject;
+    if (!bookProject?.pages?.length) return showMessage('Livro sem páginas','Adicione e transcreva pelo menos uma página antes de exportar.');
     try { await ensureJSZip(); } catch (error) { return showMessage('Biblioteca EPUB indisponível',error.message||String(error)); }
-    const empty=state.activeProject.pages.filter(p=>!p.text.trim()).length;
+    const empty=bookProject.pages.filter(p=>!p.text.trim()).length;
     if (empty && !confirm(`${empty} página(s) ainda não têm texto. O EPUB será gerado sem o conteúdo dessas páginas. Continuar?`)) return;
     setBusy(true);
     try {
       const zip=new JSZip(); zip.file('mimetype','application/epub+zip',{compression:'STORE'});
       zip.folder('META-INF').file('container.xml','<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-      const {groups}=buildBookHtml(state.activeProject); const oebps=zip.folder('OEBPS');
+      const {groups}=buildBookHtml(bookProject); const oebps=zip.folder('OEBPS');
       const esc=escapeHtml; const chapterLinks=[]; const manifest=[]; const spine=[];
       oebps.file('style.css','body{font-family:serif;line-height:1.55;margin:5%;}h1{break-before:page;}p{margin:0 0 .8em;text-indent:1.2em;text-align:justify;}');
       manifest.push('<item id="style" href="style.css" media-type="text/css"/>');
@@ -635,10 +635,10 @@
       }
       oebps.file('nav.xhtml',`<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${chapterLinks.join('')}</ol></nav></body></html>`);
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
-      const identifier=`urn:uuid:${project.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(project.title)}</dc:title><dc:language>pt-BR</dc:language>${project.author?`<dc:creator>${esc(project.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
+      const identifier=`urn:uuid:${bookProject.id}`; const opf=`<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${esc(identifier)}</dc:identifier><dc:title>${esc(bookProject.title)}</dc:title><dc:language>pt-BR</dc:language>${bookProject.author?`<dc:creator>${esc(bookProject.author)}</dc:creator>`:''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/,'Z')}</meta></metadata><manifest>${manifest.join('')}</manifest><spine>${spine.join('')}</spine></package>`;
       oebps.file('content.opf',opf);
       const blob=await zip.generateAsync({type:'blob',mimeType:'application/epub+zip',compression:'DEFLATE',compressionOptions:{level:6}});
-      downloadBlob(blob,`${slug(project.title)}.epub`); showToast('EPUB gerado. Confira o arquivo em um leitor de EPUB.');
+      downloadBlob(blob,`${slug(bookProject.title)}.epub`); showToast('EPUB gerado. Confira o arquivo em um leitor de EPUB.');
     } catch(error){showMessage('Falha ao gerar EPUB',error.message||String(error));} finally{setBusy(false);}
   }
   function downloadBlob(blob,filename){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
