@@ -1400,7 +1400,7 @@ $('visualRegionList').addEventListener('click',event=>{
             if(block.type==='text'){
               contentParts.push(renderEditorialTextBlock(block,esc));
             }else if(block.type==='heading'){
-              contentParts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+              contentParts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
             }else if(block.type==='graphic'){
               const imageBlob=await cropVisualRegionBlob(page,block.region);
               const name='elemento-'+String(++imageIndex).padStart(4,'0')+'.png';
@@ -1449,7 +1449,7 @@ $('visualRegionList').addEventListener('click',event=>{
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));
-            else if(block.type==='heading')parts.push('<h2 class="edition-heading">'+esc(block.text)+'</h2>');
+            else if(block.type==='heading')parts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
             else if(block.type==='graphic'){
               const crop=await cropVisualRegionBlob(page,block.region),dataUrl=await blobToDataUrl(crop);
               parts.push('<figure class="edition-graphic"><img src="'+dataUrl+'" alt="'+esc(block.region.label||'Elemento gráfico da edição')+'"/></figure>');graphicCount++;
