@@ -1535,32 +1535,33 @@ $('visualRegionList').addEventListener('click',event=>{
   }
   function pageExportParagraphEntries(page){
     const cleanText=stripLeadingCaptureMarker(page?.text),fallback=pageAsParagraphs(cleanText);
-    const entries=fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null}));
     const layout=(page?.ocrLayout?.paragraphs||[]).filter(item=>
       item?.bbox&&[item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
       &&item.bbox.x1>item.bbox.x0&&item.bbox.y1>item.bbox.y0
       &&String(item.text||'').trim()&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim())
     );
-    if(!entries.length||!layout.length)return dedupeAdjacentExportParagraphs(entries);
-    const left=entries.map(item=>comparableParagraphText(item.text));
-    const right=layout.map(item=>comparableParagraphText(String(item.text||'').trim().replace(/\s*\n\s*/gu,' ')));
-    const rows=left.length+1,cols=right.length+1,dp=new Uint32Array(rows*cols);
-    for(let i=left.length-1;i>=0;i--){
-      for(let j=right.length-1;j>=0;j--){
-        const at=i*cols+j;
-        dp[at]=left[i]&&left[i]===right[j]
-          ?1+dp[(i+1)*cols+j+1]
-          :Math.max(dp[(i+1)*cols+j],dp[i*cols+j+1]);
-      }
+    if(!fallback.length||!layout.length){
+      return dedupeAdjacentExportParagraphs(fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null})));
     }
-    let i=0,j=0;
-    while(i<left.length&&j<right.length){
-      if(left[i]&&left[i]===right[j]){
-        entries[i].bbox=layout[j].bbox;
-        entries[i].sourceId=layout[j].id||null;
-        i++;j++;
-      }else if(dp[(i+1)*cols+j]>=dp[i*cols+j+1])i++;
-      else j++;
+    // OCR geometry is aligned block by block within the complete editable transcript.
+    // A corrected paragraph therefore does not discard the boxes of neighbouring matches.
+    const source=comparableParagraphText(cleanText);
+    const entries=[];
+    let cursor=0;
+    layout.forEach((item,index)=>{
+      const block=comparableParagraphText(String(item.text||'').trim().replace(/\s*\n\s*/gu,' '));
+      if(!block)return;
+      const position=source.indexOf(block,cursor);
+      if(position<0)return;
+      const gap=source.slice(cursor,position).trim();
+      if(gap)entries.push({text:removeRepeatedSentences(gap),index:entries.length,bbox:null,sourceId:null});
+      entries.push({text:removeRepeatedSentences(block),index:entries.length,bbox:item.bbox,sourceId:item.id||null});
+      cursor=position+block.length;
+    });
+    const tail=source.slice(cursor).trim();
+    if(tail)entries.push({text:removeRepeatedSentences(tail),index:entries.length,bbox:null,sourceId:null});
+    if(!entries.length){
+      return dedupeAdjacentExportParagraphs(fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null})));
     }
     return dedupeAdjacentExportParagraphs(entries);
   }
