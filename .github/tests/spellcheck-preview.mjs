@@ -422,8 +422,23 @@ try {
   if(!pdfHtml.includes('class="edition-graphic"')||!pdfHtml.includes('data:image/png;base64,')||pdfHtml.includes('scan-page')) {
     throw new Error('O PDF não posicionou os recortes gráficos no fluxo de texto ou incluiu uma página-fotografia inteira.');
   }
-  if (!pdfHtml.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>') || !pdfHtml.includes('Texto corrigido manualmente deve ser mantido.') || pdfHtml.includes('Texto antigo do OCR.') || !pdfHtml.includes('Texto termina com e constantes de adrenalina eram exaustivos.') || !pdfHtml.includes('domingo') || pdfHtml.includes('ua Pia') || pdfHtml.includes('<p>MOR</p>') || pdfHtml.includes('do- mingo') || !pdfHtml.includes('ferrovias passavam a jato') || !pdfHtml.includes('Os picos e quedas constantes de adrenalina eram exaustivos.') || !pdfHtml.includes('<p>&quot;Merda&quot;, falei, me sentando ereto.</p>')) {
-    throw new Error('O documento PDF não preservou a estrutura geométrica ou a transcrição corrigida manualmente.');
+  const pdfChecks={
+    orderedParagraphs:pdfHtml.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>'),
+    manualEdit:pdfHtml.includes('Texto corrigido manualmente deve ser mantido.'),
+    staleOcrAbsent:!pdfHtml.includes('Texto antigo do OCR.'),
+    samePageContinuation:pdfHtml.includes('Texto termina com e constantes de adrenalina eram exaustivos.'),
+    sundayRepair:pdfHtml.includes('domingo'),
+    junkAbsent:!pdfHtml.includes('ua Pia'),
+    runningHeaderAbsent:!pdfHtml.includes('<p>MOR</p>'),
+    splitWordAbsent:!pdfHtml.includes('do- mingo'),
+    railwayWord:pdfHtml.includes('ferrovias passavam a jato'),
+    crossPageContinuation:pdfHtml.includes('Os picos e quedas constantes de adrenalina eram exaustivos.'),
+    dialogueParagraph:pdfHtml.includes('<p>&quot;Merda&quot;, falei, me sentando ereto.</p>'),
+    dialogueNotHeading:!pdfHtml.includes('<h2 class="edition-heading editorial-heading">&quot;Merda&quot;, falei, me sentando ereto.</h2>')
+  };
+  if(Object.values(pdfChecks).some(value=>!value)){
+    const snippets=['Primeiro parágrafo','Texto corrigido manualmente','Texto termina com e','domingo','ferrovias','Os picos e quedas','Merda'].map(term=>{const index=pdfHtml.indexOf(term);return {term,index,context:index>=0?pdfHtml.slice(Math.max(0,index-80),index+180):''};});
+    throw new Error('Verificações individuais de PDF: '+JSON.stringify({pdfChecks,snippets}));
   }
   if (/Captura[ ]+[0-9]|class=[\\\"']folio[\\\"']|source-page/i.test(pdfHtml)||pdfHtml.includes('class="editorial-folio"')||pdfHtml.includes('>97</')||pdfHtml.includes('>98</')||pdfHtml.includes('>42</')||pdfHtml.includes('>100</')) {
     throw new Error('O documento preparado para PDF contém rótulos de captura ou fólios automáticos.');
