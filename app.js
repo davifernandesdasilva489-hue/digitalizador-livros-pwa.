@@ -209,7 +209,8 @@
     if(Number.isFinite(page.ocrConfidence)&&page.ocrConfidence<70)issues.push('Confiança média do OCR abaixo de 70%.');
     if((page.ocrLowConfidenceWords||[]).length)issues.push(`${page.ocrLowConfidenceWords.length} palavra(s) com baixa confiança.`);
     detectFlags(text).forEach(flag=>issues.push(flag));
-    page.autoCheck={status:issues.length?'needs-attention':'passed',issues,checkedAt:Date.now(),wordCount:words(text)};
+    const repairs=Array.isArray(page.ocrTextRepairs)?page.ocrTextRepairs:[];
+    page.autoCheck={status:issues.length?'needs-attention':'passed',issues,repairs:repairs.slice(),checkedAt:Date.now(),wordCount:words(text)};
     return page.autoCheck;
   }
   function analyzeProjectPages(project=state.activeProject){if(!project)return;project.pages.forEach(analyzePage);updateProgress();}
@@ -279,11 +280,11 @@
     visualPanel.classList.toggle('hidden',!page.imageBlob);
     const visualStatus=$('visualPreservationStatus');
     if(page.visualRecognition?.kind==='visual-only'){
-      visualStatus.textContent='O OCR não encontrou texto legível. A segmentação procura recortar apenas os desenhos e ornamentos para inseri-los no fluxo do livro; a fotografia inteira fica apenas como referência.';
+      visualStatus.textContent='A página foi tratada automaticamente como conteúdo visual. Os recortes identificados entram no EPUB; a fotografia original permanece preservada no projeto.';
     } else if(page.visualRecognition?.kind==='text-plus-original'){
-      visualStatus.textContent='Texto reconhecido. A análise procura áreas não textuais e apresenta cabeçalhos para revisão, para que logotipos e vinhetas entrem como recortes independentes.';
+      visualStatus.textContent='Texto, títulos, cabeçalhos e elementos gráficos são classificados automaticamente. A fotografia original permanece preservada no projeto.';
     } else {
-      visualStatus.textContent='A fotografia original fica guardada como fonte. Detecte as regiões após executar o OCR para separar texto e elementos gráficos.';
+      visualStatus.textContent='A fotografia original fica preservada. Após o OCR, o aplicativo identifica automaticamente texto, títulos, números de página e elementos gráficos.';
     }
     const qualityPanel = $('ocrQualityPanel');
     const qualityStatus = $('ocrQualityStatus');
@@ -306,7 +307,7 @@
         lowWords.appendChild(li);
       }
     }
-    const check=page.autoCheck||analyzePage(page); $('autoCheckPanel').classList.remove('hidden'); $('autoCheckStatus').textContent=check.status==='passed'?'Verificações automáticas sem alertas. Isso não comprova fidelidade da transcrição.':'Atenção: '+check.issues.length+' ponto(s) precisam ser avaliados.'; $('autoCheckIssues').replaceChildren(); check.issues.forEach(issue=>{const li=document.createElement('li');li.textContent=issue;$('autoCheckIssues').appendChild(li);});
+    const check=page.autoCheck||analyzePage(page); $('autoCheckPanel').classList.remove('hidden'); $('autoCheckStatus').textContent=(check.status==='passed'?'Verificações automáticas concluídas.':'Atenção: '+check.issues.length+' sinal(is) de possível problema.')+((check.repairs||[]).length?' '+check.repairs.length+' hifenização(ões) recomposta(s) automaticamente.':''); $('autoCheckIssues').replaceChildren(); check.issues.forEach(issue=>{const li=document.createElement('li');li.textContent=issue;$('autoCheckIssues').appendChild(li);});
     const flags = detectFlags(page.text || ''); const warning = $('pageWarnings');
     warning.classList.toggle('hidden', flags.length === 0);
     warning.innerHTML = flags.length ? `<strong>O que merece conferência:</strong><ul>${flags.map(f=>`<li>${escapeHtml(f)}</li>`).join('')}</ul>` : '';
@@ -747,32 +748,63 @@ $('visualRegionList').addEventListener('click',event=>{
   }
 
   function visualRegionNeedsReview(region){
-    return region.kind==='review'
-      ||(region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
-      ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt);
+    return region.kind==='review'&&region.classificationMode!=='automatic';
+  }
+  function visualRegionOcrMatches(page,region){
+    const layout=page?.ocrLayout||{},items=[...(layout.paragraphs||[]),...(layout.lines||[])],box=region?.bbox;
+    if(!box)return [];
+    const areaA=Math.max(1,(box.x1-box.x0)*(box.y1-box.y0)),matches=[];
+    items.forEach(item=>{
+      const b=item?.bbox,text=String(item?.text||'').trim();
+      if(!b||!text||!validRegionBox(b,layout.imageWidth||Infinity,layout.imageHeight||Infinity))return;
+      const x0=Math.max(box.x0,b.x0),y0=Math.max(box.y0,b.y0),x1=Math.min(box.x1,b.x1),y1=Math.min(box.y1,b.y1);
+      if(x1<=x0||y1<=y0)return;
+      const overlap=(x1-x0)*(y1-y0),areaB=Math.max(1,(b.x1-b.x0)*(b.y1-b.y0));
+      if(overlap/Math.min(areaA,areaB)>=.22)matches.push({text,bbox:b,score:overlap/Math.min(areaA,areaB)});
+    });
+    const unique=new Map();
+    matches.sort((a,b)=>b.score-a.score).forEach(item=>{
+      const key=comparableParagraphText(item.text);
+      if(key&&!unique.has(key))unique.set(key,item);
+    });
+    return [...unique.values()].sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0);
   }
   function autoClassifyVisualSuggestions(page){
     let changed=false;
-    (page.visualRegions||[]).forEach(region=>{
-      let kind=null;
-      if(region.kind==='review'){
-        if(region.source==='contrast-region')kind=region.suggestedKind==='graphic'?'graphic':'ignore';
-        else if(region.source==='ocr-heading')kind='heading';
-        else if(region.source==='ocr-header')kind='ignore';
-        else if(['graphic','heading','text','ignore'].includes(region.suggestedKind))kind=region.suggestedKind;
-      }else if((region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
-        ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt)
-        ||(region.source==='ocr-header'&&region.kind==='ignore'&&!region.reviewedAt)){
-        kind=region.kind;
+    const layout=page?.ocrLayout||{},height=Number(layout.imageHeight)||1,width=Number(layout.imageWidth)||1;
+    (page?.visualRegions||[]).forEach(region=>{
+      if(region.classificationMode==='manual'&&region.reviewedAt&&['graphic','heading','text','ignore'].includes(region.kind))return;
+      const box=region.bbox||{},center=(Number(box.x0)+Number(box.x1))/2;
+      const y=Number(box.y0)/height,regionWidth=(Number(box.x1)-Number(box.x0))/width;
+      const matches=visualRegionOcrMatches(page,region),recognized=matches.map(item=>item.text).join(' ').trim();
+      let nextSource=region.source,nextKind='graphic',nextLabel='Imagem incorporada automaticamente';
+      if(region.source==='ocr-header'||(recognized&&y<.16)){
+        nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
+        if(recognized)region.text=recognized;
+      }else if(region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90)){
+        nextSource='ocr-heading';nextKind='heading';nextLabel='Título identificado automaticamente';
+        if(recognized)region.text=recognized;
+      }else if(recognized&&/^\d{1,4}$/u.test(recognized)&&y>=.78){
+        nextSource='ocr-folio';nextKind='ignore';nextLabel='Número de página reconhecido automaticamente';
+        region.text=recognized;
+        if(!page.printedPage)page.printedPage=recognized;
+      }else if(recognized){
+        nextSource='ocr-text';nextKind='ignore';nextLabel='Texto reconhecido — mantido no fluxo de leitura';
+        region.text=recognized;
+      }else if(region.source==='ocr-heading'&&region.text){
+        nextKind='heading';nextLabel='Título identificado automaticamente';
+      }else if(region.source==='ocr-folio'){
+        nextKind='ignore';nextLabel='Número de página reconhecido automaticamente';
+      }else if(region.source==='ocr-header'){
+        nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
       }
-      if(kind){
-        region.kind=kind;
-        region.reviewedAt=Date.now();
-        region.classificationMode='automatic';
-        if(!region.autoClassifiedAt)region.autoClassifiedAt=region.reviewedAt;
-        if(region.label&&!/classificado automaticamente/i.test(region.label))region.label+=' — classificado automaticamente';
-        changed=true;
-      }
+      const shouldChange=region.kind!==nextKind||region.source!==nextSource||region.label!==nextLabel
+        ||region.classificationMode!=='automatic'||!Number.isFinite(region.reviewedAt);
+      region.kind=nextKind;region.source=nextSource;region.label=nextLabel;
+      region.reviewedAt=region.reviewedAt||Date.now();
+      region.classificationMode='automatic';region.autoClassifiedAt=region.autoClassifiedAt||Date.now();
+      region.classificationReason=nextKind==='graphic'?'Recorte visual sem texto reconhecido na mesma área.':nextKind==='heading'?'Texto OCR curto em posição de título.':nextKind==='ignore'?'Conteúdo já representado no texto ou número de página; evita duplicação.':'';
+      if(shouldChange)changed=true;
     });
     return changed;
   }
@@ -790,15 +822,14 @@ $('visualRegionList').addEventListener('click',event=>{
     if(!page||!page.imageBlob){panel.classList.add('hidden');return;}
     panel.classList.remove('hidden');list.replaceChildren();button.disabled=!!state.busy;
     normalizeLegacyVisualReview(page);
-    const regions=page.visualRegions||[],approved=regions.filter(r=>['graphic','heading','text','ignore'].includes(r.kind)&&!visualRegionNeedsReview(r)).length,automatic=regions.filter(r=>r.classificationMode==='automatic').length,review=regions.filter(visualRegionNeedsReview).length;
+    const regions=page.visualRegions||[],automatic=regions.filter(r=>r.classificationMode==='automatic').length,review=regions.filter(visualRegionNeedsReview).length;
     summary.textContent=page.visualRegionAnalyzedAt
-      ?regions.length+' região(ões) detectadas · '+automatic+' classificadas automaticamente · '+approved+' decisões registradas · '+review+' aguardando revisão manual.'
-      :'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
-    if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
-    const addButton=document.createElement('button');addButton.type='button';addButton.className='button button-secondary button-small visual-region-add';addButton.dataset.addVisualRegion='true';addButton.textContent='＋ Adicionar região que faltou';list.appendChild(addButton);
+      ?regions.length+' região(ões) detectadas · '+automatic+' classificadas automaticamente · '+review+' exceção(ões) que não puderam ser classificadas.'
+      :'A classificação automática será executada após o OCR.';
+    if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise automática encontrou uma limitação: '+page.visualRegionError;list.appendChild(error);}
     if(!regions.length){
       const empty=document.createElement('p');empty.className='visual-region-empty';
-      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado. Você ainda pode desenhar uma região manualmente na imagem.':'Use “Detectar elementos” ou adicione uma região manualmente.';
+      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi encontrado. O texto reconhecido seguirá normalmente para o EPUB.':'Aguardando o reconhecimento automático da página.';
       list.appendChild(empty);return;
     }
     let bitmap=null;
@@ -816,16 +847,10 @@ $('visualRegionList').addEventListener('click',event=>{
       }
       previewButton.appendChild(thumb);
       const copy=document.createElement('div');copy.className='visual-region-copy';
-      const title=document.createElement('strong');title.textContent=region.label||('Região visual '+(index+1));
+      const title=document.createElement('strong');title.textContent=region.label||('Elemento '+(index+1));
       const details=document.createElement('small');
-      details.textContent=region.source==='ocr-header'?'Cabeçalho ou logotipo no topo; confirme os limites.':region.source==='ocr-heading'?'Texto curto que pode funcionar como título; confirme a classificação.':region.source==='manual'?'Região criada manualmente; escolha como deve entrar no livro.':region.source==='manual-split'?'Parte de uma região dividida manualmente; confira o recorte.':'Candidato detectado fora das caixas de texto. Amplie e confira antes de classificar.';
-      const controls=document.createElement('div');controls.className='visual-region-controls';
-      const select=document.createElement('select');select.dataset.regionId=region.id;select.setAttribute('aria-label','Como tratar esta região visual');
-      [['graphic','Incorporar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
-        const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];select.appendChild(option);
-      });
-      const editButton=document.createElement('button');editButton.type='button';editButton.className='button button-outline button-small';editButton.dataset.regionEdit=region.id;editButton.textContent='Ampliar e ajustar';
-      controls.append(select,editButton);copy.append(title,details,controls);row.append(previewButton,copy);list.appendChild(row);
+      details.textContent=region.kind==='graphic'?'Imagem recortada e incluída automaticamente na sequência do livro.':region.kind==='heading'?'Texto reconhecido e formatado automaticamente como título.':region.kind==='ignore'?'Não será duplicado como imagem; o texto ou número continua tratado pelo fluxo editorial.':'Conteúdo classificado automaticamente.';
+      copy.append(title,details);row.append(previewButton,copy);list.appendChild(row);
     });
     if(bitmap)bitmap.close();
   }
