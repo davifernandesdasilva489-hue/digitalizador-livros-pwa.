@@ -370,17 +370,32 @@ try {
     throw new Error('O EPUB não aproveitou a separação geométrica entre parágrafos detectados pelo OCR.');
   }
   const hasThreeHeading=epubOutput.chapter.includes('<h2 class="edition-heading editorial-heading">Três</h2>');
-  const hasPrintedFolio=epubOutput.chapter.includes('class="editorial-folio"')||epubOutput.chapter.includes('>97</')||epubOutput.chapter.includes('>98</')||epubOutput.chapter.includes('>42</');
-  if(!hasThreeHeading||hasPrintedFolio)throw new Error('O EPUB deve manter o título Três e remover a numeração impressa 97. '+JSON.stringify({hasThreeHeading,hasPrintedFolio}));
+  const hasPrintedFolio=epubOutput.chapter.includes('class="editorial-folio"')||['97','98','42','100','108'].some(number=>epubOutput.chapter.includes('>'+number+'</'));
+  if(!hasThreeHeading||hasPrintedFolio)throw new Error('O EPUB deve manter o título Três e remover a numeração impressa das fotografias. '+JSON.stringify({hasThreeHeading,hasPrintedFolio}));
+  const boundaryText='O vinho era tinto, pesado e com gosto de fim de verão, e percebi antes que batesse na língua o quanto era forte.';
+  if(!epubOutput.chapter.includes('<p>'+boundaryText+'</p>'))throw new Error('O EPUB não recompôs o parágrafo que continua na fotografia seguinte.');
+  if(!epubOutput.chapter.includes('<p>A textura parecia argila e tudo continuou corretamente.</p>'))throw new Error('O EPUB não recompôs a palavra hifenizada entre duas fotografias.');
+  const repeatedPhrase='“Obrigada mesmo”, disse Susanna. “Você também tá sendo ótima companhia.';
+  const repeatedCount=epubOutput.chapter.split(repeatedPhrase).length-1;
+  if(repeatedCount!==1)throw new Error('O EPUB manteve frases duplicadas na exportação: '+repeatedCount);
+  if(epubOutput.chapter.includes('>MOR</p>')||epubOutput.chapter.includes('>100</p>'))throw new Error('O EPUB preservou fragmento ou fólio do rodapé.');
   if (epubOutput.chapter.includes('E.L.A.S.') || epubOutput.chapter.includes('TANA FRENCH') || epubOutput.chapter.includes('Captura 3')) throw new Error('O logotipo ou o marcador de captura foi exportado como texto corrido.');
   const visualClassifications=await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
     const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='geometria-paragrafos');
-    return {printedPage:page.printedPage,regions:page.visualRegions.map(region=>({id:region.id,source:region.source,kind:region.kind,mode:region.classificationMode}))};
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='geometria-paragrafos'),artifactPage=p.pages.find(x=>x.id==='ordem-10');
+    return {
+      printedPage:page.printedPage,
+      regions:page.visualRegions.map(region=>({id:region.id,source:region.source,kind:region.kind,mode:region.classificationMode})),
+      artifactPage:artifactPage.visualRegions.map(region=>({id:region.id,source:region.source,kind:region.kind,mode:region.classificationMode}))
+    };
   });
   const logo=visualClassifications.regions.find(region=>region.id==='header-logo'),title=visualClassifications.regions.find(region=>region.id==='heading-tres-region'),folio=visualClassifications.regions.find(region=>region.id==='folio-97-region'),folioWithoutOcr=visualClassifications.regions.find(region=>region.id==='folio-98-region');
   if(visualClassifications.printedPage!=='97')throw new Error('A numeração original deve permanecer apenas como referência interna do projeto.');
+  const ignoredArtifactIds=new Set(visualClassifications.artifactPage.filter(region=>region.kind==='ignore'&&region.source==='scan-artifact'&&region.mode==='automatic').map(region=>region.id));
+  if(!['strip-text','vertical-scan','tiny-mark'].every(id=>ignoredArtifactIds.has(id)))throw new Error('O classificador não ignorou tiras e marcas de digitalização: '+JSON.stringify(visualClassifications.artifactPage));
+  const manualGraphic=visualClassifications.artifactPage.find(region=>region.id==='manual-small');
+  if(manualGraphic?.kind!=='graphic'||manualGraphic?.mode!=='manual')throw new Error('A classificação manual de uma pequena ilustração foi alterada automaticamente.');
   if(logo?.kind!=='graphic'||logo?.mode!=='automatic'||title?.kind!=='heading'||title?.source!=='ocr-heading'||title?.mode!=='automatic'||folio?.kind!=='ignore'||folio?.source!=='ocr-folio'||folio?.mode!=='automatic'||folioWithoutOcr?.kind!=='ignore'||folioWithoutOcr?.source!=='ocr-folio'||folioWithoutOcr?.mode!=='automatic')
     throw new Error('O classificador automático não distinguiu logotipo, título e fólio: '+JSON.stringify(visualClassifications));
   if (/<h1>/.test(epubOutput.chapters.at(-1))) throw new Error('Uma página sem capítulo explícito recebeu um cabeçalho artificial no EPUB.');
@@ -398,7 +413,7 @@ try {
   if(editorialSequence.some(index=>index<0)||editorialSequence.some((index,i)=>i>0&&index<=editorialSequence[i-1])) {
     throw new Error('A reconstrução editorial não preservou a leitura por coluna: '+JSON.stringify(editorialSequence));
   }
-  if(epubOutput.chapter.includes('class="editorial-folio"')||epubOutput.chapter.includes('>97</')||epubOutput.chapter.includes('>98</')||epubOutput.chapter.includes('>42</'))throw new Error('O EPUB ainda contém números de paginação impressos das fotografias.');
+  if(epubOutput.chapter.includes('class="editorial-folio"')||['97','98','42','100','108'].some(number=>epubOutput.chapter.includes('>'+number+'</'))||epubOutput.chapter.includes('>MOR</p>'))throw new Error('O EPUB ainda contém paginação ou fragmentos do rodapé das fotografias.');
   await writeFile('/tmp/digitalizador-livros-generated.epub', Buffer.from(epubOutput.epubBase64, 'base64'));
   console.log('PASS: EPUB gerado preserva XHTML, idioma, capítulos e texto contínuo; arquivo salvo para EPUBCheck.');
 
@@ -421,10 +436,13 @@ try {
   if (!pdfHtml.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>') || !pdfHtml.includes('Texto corrigido manualmente deve ser mantido.') || pdfHtml.includes('Texto antigo do OCR.')) {
     throw new Error('O documento PDF não preservou a estrutura geométrica ou a transcrição corrigida manualmente.');
   }
-  if (/Captura[ ]+[0-9]|class=[\\\"']folio[\\\"']|source-page/i.test(pdfHtml)||pdfHtml.includes('class="editorial-folio"')||pdfHtml.includes('>97</')||pdfHtml.includes('>98</')||pdfHtml.includes('>42</')) {
+  if (/Captura[ ]+[0-9]|class=[\\\"']folio[\\\"']|source-page/i.test(pdfHtml)||pdfHtml.includes('class="editorial-folio"')||['97','98','42','100','108'].some(number=>pdfHtml.includes('>'+number+'</'))||pdfHtml.includes('>MOR</p>')) {
     throw new Error('O documento preparado para PDF contém rótulos de captura ou fólios automáticos.');
   }
   if (/Captura[ ]+[0-9]/i.test(pdfHtml)) throw new Error('O rótulo antigo de captura não foi removido da exportação PDF.');
+  if (!pdfHtml.includes('<p>'+boundaryText+'</p>')||!pdfHtml.includes('<p>A textura parecia argila e tudo continuou corretamente.</p>'))throw new Error('O PDF não recompôs a continuidade do texto entre fotografias.');
+  const pdfRepeatedCount=pdfHtml.split(repeatedPhrase).length-1;
+  if(pdfRepeatedCount!==1)throw new Error('O PDF manteve frases duplicadas: '+pdfRepeatedCount);
   if ((pdfHtml.match(/<p(?: |>)/gi) || []).length < 3) throw new Error('O PDF não recebeu os parágrafos das páginas em sequência.');
   if (!pdfHtml.includes('@page{size:A5 portrait;margin:18mm 14mm 18mm}') || !pdfHtml.includes('html,body{margin:0;padding:0}')) {
     throw new Error('O PDF ainda aplica margens duplicadas ou não define a área editorial A5.');
