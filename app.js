@@ -964,7 +964,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(!text||!box||!width||!height)return {role:'body',reason:''};
     const boxWidth=box.x1-box.x0,boxHeight=box.y1-box.y0,center=(box.x0+box.x1)/2;
     const centered=Math.abs(center-width/2)<=width*.17;
-    if(centered&&/^(?:\*\\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)) {
+    if(centered&&/^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)) {
       return {role:'scene-divider',reason:'Símbolo isolado e centralizado.'};
     }
     if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.82&&boxWidth<=width*.16) {
