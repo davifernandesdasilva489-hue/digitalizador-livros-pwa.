@@ -794,7 +794,7 @@ $('visualRegionList').addEventListener('click',event=>{
   function drawVisualRegionEditor(){
     const editor=state.visualEditor;if(!editor?.bitmap)return;
     const canvas=$('visualRegionEditorCanvas'),ctx=canvas.getContext('2d'),bitmap=editor.bitmap;
-    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);canvas.dataset.regionBounds=editor.bbox?JSON.stringify(editor.bbox):'';
     if(editor.bbox){
       const sx=canvas.width/bitmap.width,sy=canvas.height/bitmap.height,b=editor.bbox;
       const x=b.x0*sx,y=b.y0*sy,w=(b.x1-b.x0)*sx,h=(b.y1-b.y0)*sy;
@@ -834,7 +834,7 @@ $('visualRegionList').addEventListener('click',event=>{
   }
   function visualEditorHandle(point,bbox){
     const canvas=$('visualRegionEditorCanvas'),rect=canvas.getBoundingClientRect(),bitmap=state.visualEditor.bitmap;
-    const px=point.x*canvas.width/bitmap.width,py=point.y*canvas.height/bitmap.height,tol=17;
+    const px=point.x*canvas.width/bitmap.width,py=point.y*canvas.height/bitmap.height,tol=Math.max(28,Math.min(55,canvas.width*.04));
     const x0=bbox.x0*canvas.width/bitmap.width,x1=bbox.x1*canvas.width/bitmap.width,y0=bbox.y0*canvas.height/bitmap.height,y1=bbox.y1*canvas.height/bitmap.height;
     const nearL=Math.abs(px-x0)<=tol,nearR=Math.abs(px-x1)<=tol,nearT=Math.abs(py-y0)<=tol,nearB=Math.abs(py-y1)<=tol;
     if(nearT&&nearL)return'nw';if(nearT&&nearR)return'ne';if(nearB&&nearL)return'sw';if(nearB&&nearR)return'se';
@@ -845,7 +845,7 @@ $('visualRegionList').addEventListener('click',event=>{
   function onVisualEditorPointerDown(event){
     const editor=state.visualEditor;if(!editor?.bitmap)return;const point=visualEditorPoint(event);
     if(editor.mode==='add'){editor.drag={mode:'create',start:point};editor.bbox={x0:point.x,y0:point.y,x1:point.x,y1:point.y};}
-    else{const handle=visualEditorHandle(point,editor.bbox);if(!handle)return;editor.drag={mode:handle,start:point,original:{...editor.bbox}};}
+    else{const handle=visualEditorHandle(point,editor.bbox);$('visualRegionEditorCanvas').dataset.lastHandle=handle||'none';if(!handle)return;editor.drag={mode:handle,start:point,original:{...editor.bbox}};}
     $('visualRegionEditorCanvas').setPointerCapture(event.pointerId);event.preventDefault();drawVisualRegionEditor();
   }
   function onVisualEditorPointerMove(event){
