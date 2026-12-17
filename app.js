@@ -803,6 +803,23 @@ $('visualRegionList').addEventListener('click',event=>{
     });
     return [...unique.values()].sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0);
   }
+  function isPrintedFolioRegion(page,region){
+    if(!page||!region||!region.bbox)return false;
+    // Preserve an explicit manual decision to keep a graphic.
+    if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
+    if(region.source==='ocr-folio')return true;
+    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||1,height=Number(layout.imageHeight)||1,b=region.bbox;
+    const bw=Math.max(0,Number(b.x1)-Number(b.x0)),bh=Math.max(0,Number(b.y1)-Number(b.y0));
+    const center=(Number(b.x0)+Number(b.x1))/2;
+    const y=Number(b.y0)/height,centered=Math.abs(center-width/2)<=width*.18;
+    const compact=bw/width<=.16&&bh/height<=.075;
+    const matches=visualRegionOcrMatches(page,region).map(item=>String(item.text||'').trim());
+    const recognized=[region.text,...matches].map(value=>String(value||'').trim()).filter(Boolean);
+    const numeric=recognized.some(value=>/^\d{1,4}$/u.test(value));
+    if(numeric&&y>=.72&&centered)return true;
+    // Contrast-only crops at the bottom centre are commonly printed folios.
+    return region.source==='contrast-region'&&y>=.82&&centered&&compact;
+  }
   function autoClassifyVisualSuggestions(page){
     let changed=false;
     const layout=page?.ocrLayout||{},height=Number(layout.imageHeight)||1,width=Number(layout.imageWidth)||1;
@@ -812,7 +829,10 @@ $('visualRegionList').addEventListener('click',event=>{
       const y=Number(box.y0)/height,regionWidth=(Number(box.x1)-Number(box.x0))/width;
       const matches=visualRegionOcrMatches(page,region),recognized=matches.map(item=>item.text).join(' ').trim();
       let nextSource=region.source,nextKind='graphic',nextLabel='Imagem incorporada automaticamente';
-      if(region.source==='ocr-header'||(recognized&&y<.16)){
+      if(isPrintedFolioRegion(page,region)){
+        nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
+        if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
+      }else if(region.source==='ocr-header'||(recognized&&y<.16)){
         nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
         if(recognized)region.text=recognized;
       }else if(region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90)){
@@ -1202,7 +1222,16 @@ $('visualRegionList').addEventListener('click',event=>{
     return '.editorial-heading{break-after:avoid-page;page-break-after:avoid}.editorial-caption{font-size:.88em;font-style:italic;text-align:center;text-indent:0;margin:.35em auto 1em;max-width:85%}.editorial-running-header{font-size:.72em;text-align:center;text-indent:0;margin:0 0 .65em;color:#555}.editorial-folio{font-size:.78em;text-align:center;text-indent:0;margin:1.4em 0 0;color:#555}.editorial-scene-divider{text-align:center;text-indent:0;letter-spacing:.18em;margin:1.4em 0}';
   }
 
-  function pageExportBlocks(page){
+  function isPrintedFolioTextBlock(block,page){
+    if(block?.role==='folio')return true;
+    const printedPage=String(page?.printedPage||'').trim();
+    if(printedPage&&block?.isLast&&String(block.text||'').trim()===printedPage)return true;
+    const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
+    if(!b||!width||!height||!/^\\d{1,4}$/u.test(String(block.text||'').trim()))return false;
+    const center=(b.x0+b.x1)/2;
+    return b.y0/height>=.82&&(b.x1-b.x0)/width<=.16&&Math.abs(center-width/2)<=width*.18;
+  }
+  function pageExportBlocks(page,options={}){
     const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
     const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity)&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim()));
     const useGeometry=detected.length===paragraphs.length&&comparableParagraphText(detected.map(item=>item.text).join(' '))===comparableParagraphText(paragraphs.join(' '));
@@ -1213,19 +1242,26 @@ $('visualRegionList').addEventListener('click',event=>{
       type:'text',text:text,index:index,sourceId:useGeometry?(detected[index].id||null):null,
       roleKey:editorialRoleKey(text,index,useGeometry?(detected[index].id||null):null),
       bbox:useGeometry?detected[index].bbox:null,
-      y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length)
+      y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length),
+      isLast:index===paragraphs.length-1
     }));
     blocks.forEach(block=>{
       const info=editorialRoleInfo(block,page,typicalHeight);
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
+    // Printed folios never enter EPUB/PDF body content.
+    const bodyBlocks=options.excludePrintedFolios?blocks.filter(block=>!isPrintedFolioTextBlock(block,page)):blocks.slice();
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
-      if(region.kind==='graphic')blocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
-      else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
+      if(isPrintedFolioRegion(page,region)){
+        region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
+        region.reviewedAt=region.reviewedAt||Date.now();
+        region.label='Numeração impressa removida automaticamente';
+      }else if(region.kind==='graphic')bodyBlocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
+      else if(region.kind==='heading'&&region.text)bodyBlocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
     const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
-    const filtered=blocks.filter(block=>{
+    const filtered=bodyBlocks.filter(block=>{
       if(block.type!=='text')return true;
       return !suppressors.some(region=>{
         if(block.bbox&&boxOverlapRatio(block.bbox,region.bbox)>.45)return true;
@@ -1432,7 +1468,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(autoClassifiedPages)await saveProject();
     const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
     const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
-    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page,{excludePrintedFolios:true}).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Abra cada recorte, confira a prévia e escolha imagem, título, texto ou ignorar antes de exportar.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
     setBusy(true);
@@ -1447,7 +1483,7 @@ $('visualRegionList').addEventListener('click',event=>{
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page);
+          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text'){
@@ -1488,7 +1524,7 @@ $('visualRegionList').addEventListener('click',event=>{
     const project=state.activeProject;
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
     const pages=pageOrder(project);const autoClassifiedPages=autoClassifyProjectVisuals(project);if(autoClassifiedPages)await saveProject();const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
-    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page,{excludePrintedFolios:true}).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Confira os recortes e classifique cada região antes de preparar o PDF.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
     setBusy(true);
@@ -1498,7 +1534,7 @@ $('visualRegionList').addEventListener('click',event=>{
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],parts=[];
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page);
+          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));

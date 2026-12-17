@@ -1,6 +1,12 @@
-# Digitalizador de Livros — beta 0.4.18
+# Digitalizador de Livros — beta 0.4.19
+## Numeração impressa removida — beta 0.4.19
+- Números de página das fotografias são removidos da exportação EPUB e PDF, quer apareçam como texto OCR, quer sejam encontrados como recortes pequenos no centro do rodapé.
+- A referência à página original continua disponível nos metadados internos e no painel do projeto, mas não é impressa no conteúdo exportado.
+- A exportação mantém títulos e elementos gráficos não relacionados com fólio.
+- Testes E2E verificam que os números impressos 97, 98 e 42 não aparecem no EPUB nem no HTML de impressão PDF.
 
-## Classificação visual automática — beta 0.4.18
+
+## Classificação visual automática — beta 0.4.19
 - Regiões detectadas por contraste são classificadas automaticamente como elementos gráficos quando correspondem ao tipo sugerido pelo detector.
 - Títulos curtos identificados pela geometria são classificados como títulos editoriais.
 - Cabeçalhos/logotipos identificados no topo são ignorados no texto corrido, preservando a fotografia original.
