@@ -1350,6 +1350,14 @@ $('visualRegionList').addEventListener('click',event=>{
     for(let index=0;index<pageBlocks.length-1;index++){
       const current=pageBlocks[index],next=pageBlocks[index+1];
       const previous=current[current.length-1],first=next[0];
+      if(previous?.type==='text'&&first?.type==='text'){
+        const previousText=comparableParagraphText(previous.text),firstText=comparableParagraphText(first.text);
+        if(previousText.length>=28&&previousText===firstText){
+          previous.duplicateBoundarySuppressed=true;
+          next.shift();
+          continue;
+        }
+      }
       if(!canJoinPageBoundary(previous,first))continue;
       previous.text=await joinPageBoundaryText(previous.text,first.text);
       previous.pageBoundaryMerged=true;
