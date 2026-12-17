@@ -597,7 +597,7 @@
     });
     if(hasLayout)$('layoutSummary').textContent=layer==='visuals'?items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.':layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
     if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=Math.round(img.naturalWidth*scale)+'px';stage.style.height=Math.round(img.naturalHeight*scale)+'px';overlay.setAttribute('viewBox','0 0 '+width+' '+height);overlay.setAttribute('preserveAspectRatio','none');}
-    overlay.style.pointerEvents=state.visualEditMode?'auto':'none';
+    overlay.style.pointerEvents=state.visualEditMode?'auto':'none';overlay.style.touchAction=state.visualEditMode?'none':'auto';
     overlay.style.cursor=state.visualEditMode==='draw'?'crosshair':state.visualEditMode==='edit'?'move':'default';
   }
   function visualPoint(event){
@@ -821,7 +821,7 @@
       copy.append(title,details);
       const select=document.createElement('select');select.dataset.regionId=region.id;select.setAttribute('aria-label','Como tratar esta região visual');
       [['graphic','Aprovar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
-        const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];select.appendChild(option);
+        const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];option.disabled=item[0]==='heading'&&!String(region.text||'').trim();select.appendChild(option);
       });
       const actions=document.createElement('div');actions.className='visual-region-actions';
       addVisualActionButton(actions,'Ampliar','zoom',region.id,true);
