@@ -475,7 +475,7 @@ $('visualRegionList').addEventListener('click',event=>{
   }
   function updateCurrentPageFromForm() {
     const page = selectedPage(); if (!page) return;
-    page.printedPage = $('printedPageInput').value.trim(); page.chapter = $('chapterInput').value.trim() || 'Capítulo 1'; page.text = $('pageTextInput').value;
+    page.printedPage = $('printedPageInput').value.trim(); page.chapter = $('chapterInput').value.trim(); page.chapterSource = page.chapter ? 'manual' : 'auto'; page.text = $('pageTextInput').value;
     page.reviewed = false; page.status = page.text.trim() ? 'revisar' : 'pendente'; analyzePage(page);
   }
   async function saveCurrentPage() {
