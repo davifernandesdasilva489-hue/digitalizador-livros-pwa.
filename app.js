@@ -568,7 +568,7 @@ $('visualRegionList').addEventListener('click',event=>{
       // A segunda imagem reduz sombras e variações locais de iluminação sem
       // modificar a fotografia original armazenada no projeto.
       const width=canvas.width,height=canvas.height,stride=width+1;
-      const integral=new Float64Array((width+1)*(height+1));
+      const integral=new Uint32Array((width+1)*(height+1));
       for(let y=1;y<=height;y++){
         let row=0;const src=(y-1)*width,dst=y*stride,above=(y-1)*stride;
         for(let x=1;x<=width;x++){row+=gray[src+x-1];integral[dst+x]=integral[above+x]+row;}
@@ -590,17 +590,19 @@ $('visualRegionList').addEventListener('click',event=>{
         }
       }
       adaptiveContext.putImageData(adaptive,0,0);
-      return {contrast:canvas,adaptive:adaptiveCanvas};
+      return {contrast:canvas,adaptive:adaptiveCanvas,scale};
     } finally {
       if (bitmap) bitmap.close();
     }
   }
-  function normalizeOcrLayout(data, imageWidth, imageHeight) {
+  function normalizeOcrLayout(data, imageWidth, imageHeight, scale=1) {
     const valid=box=>box&&[box.x0,box.y0,box.x1,box.y1].every(Number.isFinite)&&box.x1>box.x0&&box.y1>box.y0;
+    const factor=Number.isFinite(scale)&&scale>0?1/scale:1;
+    const originalBox=box=>({x0:box.x0*factor,y0:box.y0*factor,x1:box.x1*factor,y1:box.y1*factor});
     const blocks=[],paragraphs=[],lines=[];
-    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:'b'+bi,bbox:block.bbox,text:String(block.text||'').slice(0,500),confidence:Number.isFinite(block.confidence)?block.confidence:null});
-      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:'b'+bi+'p'+pi,bbox:p.bbox,text:String(p.text||''),confidence:Number.isFinite(p.confidence)?p.confidence:null});
-        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:'b'+bi+'p'+pi+'l'+li,bbox:line.bbox,text:String(line.text||'').slice(0,300),confidence:Number.isFinite(line.confidence)?line.confidence:null});});});});
+    (data.blocks||[]).forEach((block,bi)=>{if(valid(block.bbox))blocks.push({id:'b'+bi,bbox:originalBox(block.bbox),text:String(block.text||'').slice(0,500),confidence:Number.isFinite(block.confidence)?block.confidence:null});
+      (block.paragraphs||[]).forEach((p,pi)=>{if(valid(p.bbox))paragraphs.push({id:'b'+bi+'p'+pi,bbox:originalBox(p.bbox),text:String(p.text||''),confidence:Number.isFinite(p.confidence)?p.confidence:null});
+        (p.lines||[]).forEach((line,li)=>{if(valid(line.bbox))lines.push({id:'b'+bi+'p'+pi+'l'+li,bbox:originalBox(line.bbox),text:String(line.text||'').slice(0,300),confidence:Number.isFinite(line.confidence)?line.confidence:null});});});});
     return {source:'tesseract-blocks',imageWidth:Number(imageWidth)||null,imageHeight:Number(imageHeight)||null,blocks,paragraphs,lines,analyzedAt:Date.now()};
   }
   function renderPageLayout(page) {
@@ -1300,7 +1302,7 @@ $('visualRegionList').addEventListener('click',event=>{
     let selectedInput=primary,selectedMode=variants?'contrast':'original';
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
     const first=await worker.recognize(primary,{}, {blocks:true});
-    let chosen=first,passes=1;
+    let chosen=first,passes=1,selectedSegmentation='4';
     let chosenConfidence=Number(first.data.confidence)||0;
     let chosenWords=words(first.data.text||'');
     // Uma confiança alta não significa que todas as linhas foram lidas. Compara
@@ -1326,11 +1328,10 @@ $('visualRegionList').addEventListener('click',event=>{
       const confidence=Number(second.data.confidence)||0,wordCount=words(second.data.text||'');
       const coverageGain=wordCount>=chosenWords+12&&wordCount>=Math.ceil(chosenWords*1.12)&&confidence>=chosenConfidence-5&&confidence>=78;
       const qualityGain=confidence>=chosenConfidence+2&&wordCount>=Math.ceil(chosenWords*.92);
-      if(coverageGain||qualityGain){chosen=second;chosenConfidence=confidence;chosenWords=wordCount;}
+      if(coverageGain||qualityGain){chosen=second;chosenConfidence=confidence;chosenWords=wordCount;selectedSegmentation='6';}
     }
-    const segmentation=chosen===first||selectedMode==='adaptive-local'&&passes===2?'4':'6';
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
-    return {data:chosen.data,passes,segmentation,preprocessing:selectedMode};
+    return {data:chosen.data,passes,segmentation:selectedSegmentation,preprocessing:selectedMode,scale:variants?.scale||1};
   }
   async function runOcr() {
     const pending = pageOrder(state.activeProject).filter(p=>p.imageBlob && !p.text.trim());
@@ -1352,7 +1353,7 @@ $('visualRegionList').addEventListener('click',event=>{
         page.ocrPreprocessing = result.preprocessing || 'original';
         page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
         const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
-        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
+        page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height,result.scale||1);
         const hasReadableText=/[\p{L}\p{N}]{2,}/u.test(page.text);
         page.visualRecognition={version:2,kind:hasReadableText?'text-plus-original':'visual-only',method:'ocr-text-presence',originalImagePreserved:!!page.imageBlob,assessedAt:Date.now()};
         $('ocrProgressText').textContent='OCR concluído nesta página. Identificando elementos gráficos…';
