@@ -159,19 +159,19 @@ try {
   // Testa também o pipeline OCR com uma página sintética, sem usar fotos de livros.
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
-    canvas.width = 1800; canvas.height = 1200;
+    canvas.width = 1400; canvas.height = 1000;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#111111';
-    ctx.font = 'bold 68px Georgia';
-    ctx.fillText('A METAMORFOSE DOS INSETOS', 100, 250);
-    ctx.font = '54px Georgia';
-    ctx.fillText('A entomologia estuda os insetos.', 100, 390);
-    ctx.fillText('A diversidade biologica e importante.', 100, 500);
+    ctx.font = 'bold 54px Georgia';
+    ctx.fillText('A METAMORFOSE DOS INSETOS', 80, 210);
+    ctx.font = '42px Georgia';
+    ctx.fillText('A entomologia estuda os insetos.', 80, 325);
+    ctx.fillText('A diversidade biologica e importante.', 80, 420);
     // Vinheta colorida separada do corpo do texto: deve virar um recorte, não uma página inteira.
-    ctx.fillStyle='#b9362f';ctx.beginPath();ctx.arc(1500,820,78,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(1500,820,34,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#b9362f';ctx.fillRect(1488,790,24,60);
+    ctx.fillStyle='#b9362f';ctx.beginPath();ctx.arc(1165,690,60,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(1165,690,26,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#b9362f';ctx.fillRect(1156,660,18,45);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     // Página sintética sem texto: um desenho branco em papel escuro, como uma vinheta editorial.
     const visualCanvas=document.createElement('canvas');visualCanvas.width=1800;visualCanvas.height=1200;
@@ -222,8 +222,10 @@ try {
 
   const ocrText = await page.locator('#pageTextInput').inputValue();
   if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
-  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
-  if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
+  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();const item=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0];const bitmap=await createImageBitmap(item.imageBlob);const dimensions={width:bitmap.width,height:bitmap.height};bitmap.close();const boxes=(item.ocrLayout?.lines||[]).map(line=>line.bbox);return {layout:item.ocrLayout,dimensions,preprocessing:item.ocrPreprocessing,passes:item.ocrPasses,maxX:Math.max(0,...boxes.map(box=>box.x1)),maxY:Math.max(0,...boxes.map(box=>box.y1))}});
+  if(!layout.layout?.imageWidth||!layout.layout?.imageHeight||!Array.isArray(layout.layout.lines)||!layout.layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
+  if(layout.layout.imageWidth!==1400||layout.layout.imageHeight!==1000||layout.maxX>layout.dimensions.width+2||layout.maxY>layout.dimensions.height+2)throw new Error('As caixas do OCR não foram convertidas para as dimensões da fotografia original: '+JSON.stringify(layout));
+  if(!['contrast','adaptive-local','original'].includes(layout.preprocessing)||!Number.isFinite(layout.passes)||layout.passes<1)throw new Error('O processamento OCR não registrou suas variantes e passagens: '+JSON.stringify(layout));
   await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
   const segmentedPages=await page.evaluate(async()=>{
