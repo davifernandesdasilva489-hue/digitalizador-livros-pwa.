@@ -803,6 +803,23 @@ $('visualRegionList').addEventListener('click',event=>{
     });
     return [...unique.values()].sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0);
   }
+  function isPrintedFolioRegion(page,region){
+    if(!page||!region||!region.bbox)return false;
+    // Preserve an explicit manual decision to keep a graphic.
+    if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
+    if(region.source==='ocr-folio')return true;
+    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||1,height=Number(layout.imageHeight)||1,b=region.bbox;
+    const bw=Math.max(0,Number(b.x1)-Number(b.x0)),bh=Math.max(0,Number(b.y1)-Number(b.y0));
+    const center=(Number(b.x0)+Number(b.x1))/2;
+    const y=Number(b.y0)/height,centered=Math.abs(center-width/2)<=width*.18;
+    const compact=bw/width<=.16&&bh/height<=.075;
+    const matches=visualRegionOcrMatches(page,region).map(item=>String(item.text||'').trim());
+    const recognized=[region.text,...matches].map(value=>String(value||'').trim()).filter(Boolean);
+    const numeric=recognized.some(value=>/^\d{1,4}$/u.test(value));
+    if(numeric&&y>=.72&&centered)return true;
+    // Contrast-only crops at the bottom centre are commonly printed folios.
+    return region.source==='contrast-region'&&y>=.82&&centered&&compact;
+  }
   function autoClassifyVisualSuggestions(page){
     let changed=false;
     const layout=page?.ocrLayout||{},height=Number(layout.imageHeight)||1,width=Number(layout.imageWidth)||1;
@@ -812,7 +829,10 @@ $('visualRegionList').addEventListener('click',event=>{
       const y=Number(box.y0)/height,regionWidth=(Number(box.x1)-Number(box.x0))/width;
       const matches=visualRegionOcrMatches(page,region),recognized=matches.map(item=>item.text).join(' ').trim();
       let nextSource=region.source,nextKind='graphic',nextLabel='Imagem incorporada automaticamente';
-      if(region.source==='ocr-header'||(recognized&&y<.16)){
+      if(isPrintedFolioRegion(page,region)){
+        nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
+        if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
+      }else if(region.source==='ocr-header'||(recognized&&y<.16)){
         nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
         if(recognized)region.text=recognized;
       }else if(region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90)){
@@ -1219,13 +1239,19 @@ $('visualRegionList').addEventListener('click',event=>{
       const info=editorialRoleInfo(block,page,typicalHeight);
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
+    // Printed folios never enter EPUB/PDF body content.
+    const bodyBlocks=blocks.filter(block=>block.role!=='folio');
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
-      if(region.kind==='graphic')blocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
+      if(isPrintedFolioRegion(page,region)){
+        region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
+        region.reviewedAt=region.reviewedAt||Date.now();
+        region.label='Numeração impressa removida automaticamente';
+      }else if(region.kind==='graphic')blocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
       else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
     const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
-    const filtered=blocks.filter(block=>{
+    const filtered=bodyBlocks.filter(block=>{
       if(block.type!=='text')return true;
       return !suppressors.some(region=>{
         if(block.bbox&&boxOverlapRatio(block.bbox,region.bbox)>.45)return true;
