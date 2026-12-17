@@ -1222,6 +1222,13 @@ $('visualRegionList').addEventListener('click',event=>{
     return '.editorial-heading{break-after:avoid-page;page-break-after:avoid}.editorial-caption{font-size:.88em;font-style:italic;text-align:center;text-indent:0;margin:.35em auto 1em;max-width:85%}.editorial-running-header{font-size:.72em;text-align:center;text-indent:0;margin:0 0 .65em;color:#555}.editorial-folio{font-size:.78em;text-align:center;text-indent:0;margin:1.4em 0 0;color:#555}.editorial-scene-divider{text-align:center;text-indent:0;letter-spacing:.18em;margin:1.4em 0}';
   }
 
+  function isPrintedFolioTextBlock(block,page){
+    if(block?.role==='folio')return true;
+    const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
+    if(!b||!width||!height||!/^\\d{1,4}$/u.test(String(block.text||'').trim()))return false;
+    const center=(b.x0+b.x1)/2;
+    return b.y0/height>=.82&&(b.x1-b.x0)/width<=.16&&Math.abs(center-width/2)<=width*.18;
+  }
   function pageExportBlocks(page){
     const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
     const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity)&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim()));
@@ -1240,7 +1247,7 @@ $('visualRegionList').addEventListener('click',event=>{
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
     // Printed folios never enter EPUB/PDF body content.
-    const bodyBlocks=blocks.filter(block=>block.role!=='folio');
+    const bodyBlocks=blocks.filter(block=>!isPrintedFolioTextBlock(block,page));
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
       if(isPrintedFolioRegion(page,region)){
