@@ -470,7 +470,9 @@ $('visualRegionList').addEventListener('click',event=>{
     const storedProject = await dbRequest('readonly', store => store.get(id));
     state.activeProject = hydrateProjectFromStorage(storedProject);
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
+    const textRepairs=await autoRepairProjectText(state.activeProject);
     analyzeProjectPages();
+    if(textRepairs)showToast(textRepairs+' página(s) tiveram palavras hifenizadas recompostas automaticamente.');
     const record = await projectForStorage(state.activeProject);
     await dbRequest('readwrite',store=>store.put(record));
     state.selectedPageId = pageOrder(state.activeProject)[0]?.id || null;
@@ -1214,6 +1216,36 @@ $('visualRegionList').addEventListener('click',event=>{
     }finally{bitmap.close();}
   }
 
+  async function autoRepairLineEndHyphenation(text){
+    const source=String(text||''),pattern=/([\\p{L}]{2,})-[ \\t]*\\r?\\n[ \\t]*([\\p{Ll}]{2,})/gu;
+    if(!pattern.test(source))return {text:source,repairs:[]};
+    let dictionary;
+    try{dictionary=await ensurePortugueseDictionary();}catch(_){return {text:source,repairs:[]};}
+    const repairs=[];
+    const repaired=source.replace(pattern,(match,left,right)=>{
+      const joined=left+right,hyphenated=left+'-'+right;
+      if(dictionary.check(joined)&&!dictionary.check(hyphenated)){
+        repairs.push({type:'line-end-hyphenation',from:match,to:joined});
+        return joined;
+      }
+      return match;
+    });
+    return {text:repaired,repairs};
+  }
+  async function autoRepairProjectText(project){
+    let changed=0;
+    for(const page of project?.pages||[]){
+      if(!/([\\p{L}]{2,})-[ \\t]*\\r?\\n[ \\t]*[\\p{Ll}]{2,}/u.test(String(page.text||'')))continue;
+      const result=await autoRepairLineEndHyphenation(page.text);
+      if(result.repairs.length){
+        page.ocrRawText=page.ocrRawText||page.text;
+        page.text=result.text;
+        page.ocrTextRepairs=[...(page.ocrTextRepairs||[]),...result.repairs];
+        analyzePage(page);changed++;
+      }
+    }
+    return changed;
+  }
   function lowConfidenceWords(data) {
     // Tesseract.js 6+ retorna palavras dentro das linhas dos blocos, em vez
     // de preencher automaticamente data.words como nas versões anteriores.
@@ -1257,7 +1289,10 @@ $('visualRegionList').addEventListener('click',event=>{
       for (let i=0;i<pending.length;i++) {
         const page = pending[i]; $('ocrProgress').style.width = `${(i/pending.length)*100}%`; $('ocrProgressText').textContent = `Preparando imagem e reconhecendo ${i+1} de ${pending.length}: ${page.filename || 'página'}`;
         const result = await recognizeWithContext(worker, page.imageBlob);
-        page.text = (result.data.text || '').trim(); page.status = page.text ? 'revisar' : 'vazio'; page.reviewed = false;
+        const rawOcrText=(result.data.text||'').trim(),repairedText=await autoRepairLineEndHyphenation(rawOcrText);
+        page.text=repairedText.text;page.ocrTextRepairs=[...(page.ocrTextRepairs||[]),...repairedText.repairs];
+        if(repairedText.repairs.length)page.ocrRawText=rawOcrText;
+        page.status = page.text ? 'revisar' : 'vazio'; page.reviewed = false;
         page.ocrConfidence = result.data.confidence ?? null;
         page.ocrPasses = result.passes;
         page.ocrSegmentation = result.segmentation;
@@ -1274,7 +1309,9 @@ $('visualRegionList').addEventListener('click',event=>{
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
       }
       analyzeProjectPages(); $('ocrProgress').style.width='100%'; $('ocrProgressText').textContent=`Concluído: ${pending.length} página(s) reconhecida(s) e analisada(s).`;
-      renderPageList(); renderEditor(); showToast('OCR concluído. Confira os trechos sinalizados e compare a transcrição com a imagem.');
+      renderPageList(); renderEditor();
+      const repairedCount=pending.reduce((sum,page)=>sum+(page.ocrTextRepairs||[]).length,0);
+      showToast('OCR concluído e elementos classificados automaticamente.'+(repairedCount?' '+repairedCount+' hifenização(ões) recomposta(s).':''));
     } catch (error) {
       showMessage('Não foi possível concluir o OCR',`${error.message || error}\n\nAs páginas já processadas foram salvas. Você pode tentar novamente depois.`);
     } finally { setBusy(false); setTimeout(()=>$('ocrProgressWrap').classList.add('hidden'),2500); }
