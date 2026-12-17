@@ -622,7 +622,7 @@
         const region=(page.visualRegions||[]).find(r=>r.id===state.visualEditRegionId);if(!region)return;
         const corner=target.dataset.regionHandle||'move';state.visualDraft={regionId:region.id,corner,start:point,original:{...region.bbox}};
       }
-      overlay.setPointerCapture(event.pointerId);event.preventDefault();
+      try{overlay.setPointerCapture(event.pointerId);}catch(_){}event.preventDefault();
     });
     overlay.addEventListener('pointermove',event=>{
       if(!state.visualDraft)return;const point=visualPoint(event),page=selectedPage(),svg=$('pageLayoutOverlay');
@@ -635,7 +635,7 @@
       renderPageLayout(page);
       if(state.visualEditMode==='draw'){const b=state.visualDraft,rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.setAttribute('x',Math.min(b.x0,b.x1));rect.setAttribute('y',Math.min(b.y0,b.y1));rect.setAttribute('width',Math.abs(b.x1-b.x0));rect.setAttribute('height',Math.abs(b.y1-b.y0));rect.setAttribute('class','visual-draft-rect');$('pageLayoutOverlay').appendChild(rect);}
     });
-    overlay.addEventListener('pointerup',async event=>{
+    window.addEventListener('pointerup',async event=>{
       if(!state.visualDraft)return;const page=selectedPage(),draft=state.visualDraft;
       if(state.visualEditMode==='draw'){
         const x0=Math.min(draft.x0,draft.x1),y0=Math.min(draft.y0,draft.y1),x1=Math.max(draft.x0,draft.x1),y1=Math.max(draft.y0,draft.y1);
@@ -643,7 +643,7 @@
       }
       await finishVisualRegionEdit(page);event.preventDefault();
     });
-    overlay.addEventListener('pointercancel',()=>{state.visualDraft=null;});
+    window.addEventListener('pointercancel',()=>{state.visualDraft=null;});
   }
 
   function validRegionBox(box,width,height){
@@ -805,7 +805,7 @@
       ? regions.length+' região(ões) sugeridas · '+approved+' aprovadas como imagem · '+review+' aguardando revisão. Candidatos novos nunca entram automaticamente no livro.'
       : 'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
     $('addVisualRegionButton').disabled=!!state.busy;
-    $('finishVisualRegionButton').classList.toggle('hidden',state.visualEditMode!=='draw');
+    $('finishVisualRegionButton').classList.toggle('hidden',!state.visualEditMode);$('finishVisualRegionButton').textContent=state.visualEditMode==='draw'?'Cancelar desenho':'Concluir ajuste';
     if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
     if(!regions.length){
       const empty=document.createElement('p');empty.className='visual-region-empty';
