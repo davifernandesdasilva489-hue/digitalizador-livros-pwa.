@@ -1334,7 +1334,7 @@ $('visualRegionList').addEventListener('click',event=>{
   }
   async function joinPageBoundaryText(previousText,nextText){
     const left=String(previousText||'').trimEnd(),right=String(nextText||'').trimStart();
-    if(/-[\p{L}]{2,}$/u.test(left)&&/^\p{Ll}/u.test(right)){
+    if(/-$/u.test(left)&&/^\p{Ll}/u.test(right)){
       const repaired=await autoRepairLineEndHyphenation(left+'\n'+right);
       return repaired.text.replace(/\r?\n[ \t]*/gu,'');
     }
