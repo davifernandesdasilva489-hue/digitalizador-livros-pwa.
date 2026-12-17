@@ -295,7 +295,8 @@
     if (hasOcrQuality) {
       const confidence = Math.round(page.ocrConfidence);
       const mode = page.ocrSegmentation === '6' ? 'bloco uniforme' : 'coluna de texto';
-      qualityStatus.textContent = `Confiança média estimada: ${confidence}% · leitura por ${mode}.${page.ocrPasses > 1 ? ' Foram comparadas duas configurações de leitura.' : ''}`;
+      const preparation=page.ocrPreprocessing==='adaptive-local'?' · compensação de sombras aplicada':page.ocrPreprocessing==='contrast'?' · contraste aprimorado':'';
+      qualityStatus.textContent = `Confiança média estimada: ${confidence}% · leitura por ${mode}.${preparation}${page.ocrPasses > 1 ? ' Foram comparadas '+page.ocrPasses+' leituras.' : ''}`;
       (page.ocrLowConfidenceWords || []).forEach(item => {
         const li = document.createElement('li');
         li.textContent = `${item.text} (${Math.round(item.confidence)}%)`;
