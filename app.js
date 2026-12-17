@@ -232,6 +232,7 @@
     pages.forEach((page, index) => {
       const button = document.createElement('button'); button.type = 'button';
       button.className = `page-item ${page.id === state.selectedPageId ? 'active' : ''}`;
+      button.dataset.pageId = page.id;
       const thumb = page.imageBlob ? `<img class="page-thumb" src="${thumbUrl(page)}" alt="">` : '<span class="page-mini-placeholder">▤</span>';
       button.innerHTML = `${thumb}<span class="page-item-copy"><strong>${escapeHtml(page.printedPage ? `Página ${page.printedPage}` : `Captura ${index + 1}`)}</strong><small>${escapeHtml(page.chapter || 'Sem capítulo')}</small></span><i class="page-dot ${page.reviewed ? 'reviewed' : ''}"></i>`;
       button.addEventListener('click', () => selectPage(page.id)); list.appendChild(button);
@@ -251,6 +252,7 @@
     $('spellcheckPanel').classList.add('hidden');
     $('spellcheckResults').replaceChildren();
     const page = selectedPage();
+    $('pageEditor').dataset.pageId = page?.id || '';
     $('noPageState').classList.toggle('hidden', !!page);
     $('pageEditor').classList.toggle('hidden', !page);
     if (!page) return;
@@ -955,7 +957,12 @@ $('visualRegionList').addEventListener('click',event=>{
     folio: 'Número impresso',
     'scene-divider': 'Separador de cena'
   };
-  function editorialRoleKey(text,index) {
+  function editorialRoleKey(text,index,sourceId) {
+    // Use the OCR block identifier when geometry is still aligned with the editable transcript.
+    // Legacy projects without source IDs keep the original key format for backwards compatibility.
+    return sourceId ? 'block:'+String(sourceId) : String(index)+':'+comparableParagraphText(text);
+  }
+  function legacyEditorialRoleKey(text,index) {
     return String(index)+':'+comparableParagraphText(text);
   }
   function inferEditorialRole(block,page,typicalHeight) {
@@ -994,8 +1001,9 @@ $('visualRegionList').addEventListener('click',event=>{
     return {role:'body',reason:''};
   }
   function editorialRoleInfo(block,page,typicalHeight) {
-    const key=editorialRoleKey(block.text,block.index);
-    const saved=(page.editorialRoles||[]).find(item=>item&&item.key===key&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role));
+    const key=block.roleKey||editorialRoleKey(block.text,block.index,block.sourceId);
+    const legacyKey=legacyEditorialRoleKey(block.text,block.index);
+    const saved=(page.editorialRoles||[]).find(item=>item&&((item.key===key)||(item.key===legacyKey))&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role));
     if(saved)return {role:saved.role,source:'manual',reason:'Classificação definida manualmente.'};
     const inferred=inferEditorialRole(block,page,typicalHeight);
     return {role:inferred.role,source:'automatic',reason:inferred.reason};
@@ -1064,6 +1072,7 @@ $('visualRegionList').addEventListener('click',event=>{
     blocks.forEach(block=>{
       const row=document.createElement('div');row.className='editorial-structure-item';
       row.dataset.editorialText=block.text;
+      row.dataset.editorialKey=block.roleKey;
       const copy=document.createElement('div');copy.className='editorial-structure-copy';
       const excerpt=document.createElement('strong');excerpt.textContent=block.text.length>150?block.text.slice(0,147)+'…':block.text;
       const note=document.createElement('small');
@@ -1103,7 +1112,8 @@ $('visualRegionList').addEventListener('click',event=>{
     const widths=useGeometry?detected.map(item=>item.bbox.y1-item.bbox.y0).sort((a,b)=>a-b):[];
     const typicalHeight=widths.length?widths[Math.floor(widths.length/2)]:0;
     const blocks=paragraphs.map((text,index)=>({
-      type:'text',text:text,index:index,roleKey:editorialRoleKey(text,index),
+      type:'text',text:text,index:index,sourceId:useGeometry?(detected[index].id||null):null,
+      roleKey:editorialRoleKey(text,index,useGeometry?(detected[index].id||null):null),
       bbox:useGeometry?detected[index].bbox:null,
       y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length)
     }));
@@ -1245,8 +1255,18 @@ $('visualRegionList').addEventListener('click',event=>{
     return detected;
   }
   function buildBookHtml(project) {
-    const pages=pageOrder(project); const groups=[];
-    pages.forEach(page=>{const chapter=(page.chapter||'Capítulo 1').trim();let group=groups.find(g=>g.title===chapter);if(!group){group={title:chapter,pages:[]};groups.push(group);}group.pages.push(page);});
+    const pages=pageOrder(project),groups=[];
+    let currentGroup=null;
+    pages.forEach(page=>{
+      const chapter=(page.chapter||'Capítulo 1').trim();
+      // A chapter can reappear later in a book. Only merge consecutive pages so
+      // exports never move a later section back to an earlier position.
+      if(!currentGroup||currentGroup.title!==chapter){
+        currentGroup={title:chapter,pages:[]};
+        groups.push(currentGroup);
+      }
+      currentGroup.pages.push(page);
+    });
     return {pages,groups};
   }
   async function exportEpub() {
