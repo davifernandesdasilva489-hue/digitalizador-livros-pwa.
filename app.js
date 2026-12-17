@@ -1224,6 +1224,8 @@ $('visualRegionList').addEventListener('click',event=>{
 
   function isPrintedFolioTextBlock(block,page){
     if(block?.role==='folio')return true;
+    const printedPage=String(page?.printedPage||'').trim();
+    if(printedPage&&block?.isLast&&String(block.text||'').trim()===printedPage)return true;
     const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
     if(!b||!width||!height||!/^\\d{1,4}$/u.test(String(block.text||'').trim()))return false;
     const center=(b.x0+b.x1)/2;
@@ -1240,7 +1242,8 @@ $('visualRegionList').addEventListener('click',event=>{
       type:'text',text:text,index:index,sourceId:useGeometry?(detected[index].id||null):null,
       roleKey:editorialRoleKey(text,index,useGeometry?(detected[index].id||null):null),
       bbox:useGeometry?detected[index].bbox:null,
-      y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length)
+      y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length),
+      isLast:index===paragraphs.length-1
     }));
     blocks.forEach(block=>{
       const info=editorialRoleInfo(block,page,typicalHeight);
