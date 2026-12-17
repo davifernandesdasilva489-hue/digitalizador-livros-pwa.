@@ -356,7 +356,7 @@ try {
     const images=Object.keys(zip.files).filter(name=>name.startsWith('OEBPS/images/'));
     return { mime, chapter, chapters, chapterTitles, images, epubBase64: btoa(binary) };
   });
-  if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
+  if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('O vinho era tinto, pesado e com gosto de fim de verão')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
   }
   if(epubOutput.chapterTitles.filter(Boolean).join('|')!=='Capítulo 1|Capítulo 2|Capítulo 1'||epubOutput.chapterTitles.at(-1)!=='') throw new Error('O EPUB juntou capítulos não consecutivos ou inventou um título para páginas sem capítulo: '+JSON.stringify(epubOutput.chapterTitles));
