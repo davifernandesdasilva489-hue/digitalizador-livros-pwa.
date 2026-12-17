@@ -8,7 +8,7 @@
   const VERO_COMMIT = '5cf23af85b47be6e398add826da1a02175be4238';
   const VERO_BASE = 'https://cdn.jsdelivr.net/gh/LibreOffice/dictionaries@' + VERO_COMMIT + '/pt_BR';
   const $ = id => document.getElementById(id);
-  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [] };
+  const state = { db: null, projects: [], activeProject: null, selectedPageId: null, pendingPdf: null, pdfLibPromise: null, installPrompt: null, worker: null, busy: false, updateNoticeShown: false, libPromises: new Map(), thumbUrls: new Map(), spellDictionary: null, spellDictionaryPromise: null, spellIssues: [], visualPreviewUrls: new Map(), visualEditMode: null, visualDraft: null };
 
   function loadExternalScript(key, url, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -310,6 +310,36 @@
     region.kind=select.value;await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
     showToast('Tratamento do elemento visual salvo neste dispositivo.');
   });
+  $('visualRegionList').addEventListener('click',async event=>{
+    const button=event.target.closest('button[data-visual-action]');if(!button)return;
+    const page=selectedPage(),id=button.dataset.regionId,region=(page?.visualRegions||[]).find(item=>item.id===id);if(!page||!region)return;
+    if(button.dataset.visualAction==='zoom'){
+      const url=state.visualPreviewUrls.get(visualPreviewKey(page,region));if(!url)return;
+      $('visualCropZoomImage').src=url;$('visualCropZoomDialog').showModal();
+    }else if(button.dataset.visualAction==='edit'){
+      state.visualEditMode='edit';state.visualEditRegionId=id;renderPageLayout(page);showToast('Arraste o retângulo para mover ou os quatro pontos para ajustar as bordas. Toque em “Concluir ajuste” quando terminar.');
+      $('finishVisualRegionButton').classList.remove('hidden');$('finishVisualRegionButton').textContent='Concluir ajuste';
+    }else if(button.dataset.visualAction==='split'){
+      const axis=prompt('Como dividir este recorte? Digite H para corte horizontal ou V para corte vertical.');if(!axis)return;
+      const b=region.bbox,vertical=/^v/i.test(axis),horizontal=/^h/i.test(axis);if(!vertical&&!horizontal)return showMessage('Divisão não realizada','Digite H ou V.');
+      const middle=vertical?(b.x0+b.x1)/2:(b.y0+b.y1)/2,first={...region,id:'manual-split-'+Date.now()+'-a',label:'Recorte dividido 1/2',bbox:vertical?{...b,x1:middle}:{...b,y1:middle}},second={...region,id:'manual-split-'+Date.now()+'-b',label:'Recorte dividido 2/2',bbox:vertical?{...b,x0:middle}:{...b,y0:middle}};
+      page.visualRegions=page.visualRegions.filter(item=>item.id!==id).concat(first,second);await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Região dividida em dois recortes independentes; revise ambos.');
+    }else if(button.dataset.visualAction==='remove'){
+      if(!confirm('Remover este candidato visual do projeto?'))return;
+      page.visualRegions=page.visualRegions.filter(item=>item.id!==id);await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Candidato removido.');
+    }
+  });
+  $('addVisualRegionButton').addEventListener('click',()=>{
+    const page=selectedPage();if(!page)return;state.visualEditMode='draw';state.visualEditRegionId=null;state.visualDraft=null;
+    renderPageLayout(page);$('finishVisualRegionButton').classList.remove('hidden');$('finishVisualRegionButton').textContent='Cancelar desenho';
+    showToast('Desenhe um retângulo sobre a imagem para criar um recorte manual.');
+  });
+  $('finishVisualRegionButton').addEventListener('click',async()=>{
+    const page=selectedPage();if(!page)return;
+    if(state.visualEditMode==='draw'){state.visualEditMode=null;state.visualDraft=null;renderPageLayout(page);$('finishVisualRegionButton').classList.add('hidden');}
+    else await finishVisualRegionEdit(page);
+  });
+  $('closeVisualCropZoom').addEventListener('click',()=>$('visualCropZoomDialog').close());
 
 
   function renderSpellcheckPanel(message) {
@@ -548,28 +578,68 @@
   }
   function renderPageLayout(page) {
     const panel=$('pageLayoutPanel'),stage=$('pageImageStage'),overlay=$('pageLayoutOverlay'),layout=page&&page.ocrLayout;
-    const ok=!!(layout&&layout.imageWidth&&layout.imageHeight);
-    panel.classList.toggle('hidden',!ok);overlay.replaceChildren();if(!ok)return;
-    const layer=$('layoutLayerSelect').value||'blocks';
-    const items=layer==='visuals'?(page.visualRegions||[]):(layout[layer]||[]);
+    const img=$('pagePreview'),width=layout?.imageWidth||img.naturalWidth,height=layout?.imageHeight||img.naturalHeight;
+    const hasLayout=!!(layout&&layout.imageWidth&&layout.imageHeight),hasVisuals=!!(page?.visualRegions?.length);
+    panel.classList.toggle('hidden',!hasLayout);overlay.replaceChildren();
+    if(!width||!height)return;
+    const layer=hasLayout?($('layoutLayerSelect').value||'blocks'):'visuals';
+    const items=layer==='visuals'?(page.visualRegions||[]):(layout?.[layer]||[]);
     const colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visuals:'#ff9b70'},ns='http://www.w3.org/2000/svg';
     items.forEach((item,i)=>{
-      const rect=document.createElementNS(ns,'rect'),b=item.bbox;
-      rect.setAttribute('x',b.x0);rect.setAttribute('y',b.y0);rect.setAttribute('width',b.x1-b.x0);rect.setAttribute('height',b.y1-b.y0);
-      rect.setAttribute('fill',colors[layer]);rect.setAttribute('fill-opacity','.09');rect.setAttribute('stroke',colors[layer]);
-      rect.setAttribute('stroke-width','3');rect.setAttribute('vector-effect','non-scaling-stroke');rect.dataset.layoutIndex=String(i+1);
-      if(layer==='visuals')rect.dataset.regionId=item.id;
+      const b=item.bbox;if(!b)return;
+      const rect=document.createElementNS(ns,'rect');rect.setAttribute('x',b.x0);rect.setAttribute('y',b.y0);rect.setAttribute('width',b.x1-b.x0);rect.setAttribute('height',b.y1-b.y0);
+      rect.setAttribute('fill',colors[layer]);rect.setAttribute('fill-opacity','.09');rect.setAttribute('stroke',colors[layer]);rect.setAttribute('stroke-width','3');rect.setAttribute('vector-effect','non-scaling-stroke');rect.dataset.layoutIndex=String(i+1);
+      if(layer==='visuals'){rect.dataset.regionId=item.id;rect.classList.add('visual-region-outline');}
       overlay.appendChild(rect);
+      if(layer==='visuals'&&state.visualEditMode==='edit'&&state.visualEditRegionId===item.id){
+        [['nw',b.x0,b.y0],['ne',b.x1,b.y0],['sw',b.x0,b.y1],['se',b.x1,b.y1]].forEach(([corner,x,y])=>{const handle=document.createElementNS(ns,'circle');handle.setAttribute('cx',x);handle.setAttribute('cy',y);handle.setAttribute('r',Math.max(12,width*.008));handle.setAttribute('fill','#fff');handle.setAttribute('stroke','#ff9b70');handle.setAttribute('stroke-width','4');handle.dataset.regionHandle=corner;handle.dataset.regionId=item.id;overlay.appendChild(handle);});
+      }
     });
-    $('layoutSummary').textContent=layer==='visuals'
-      ? items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.'
-      : layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
-    const img=$('pagePreview');
-    if(img.complete&&img.naturalWidth){
-      const scale=Math.min(1,360/img.naturalHeight);
-      stage.style.width=Math.round(img.naturalWidth*scale)+'px';stage.style.height=Math.round(img.naturalHeight*scale)+'px';
-      overlay.setAttribute('viewBox','0 0 '+layout.imageWidth+' '+layout.imageHeight);overlay.setAttribute('preserveAspectRatio','none');
-    }
+    if(hasLayout)$('layoutSummary').textContent=layer==='visuals'?items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.':layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
+    if(img.complete&&img.naturalWidth){const scale=Math.min(1,360/img.naturalHeight);stage.style.width=Math.round(img.naturalWidth*scale)+'px';stage.style.height=Math.round(img.naturalHeight*scale)+'px';overlay.setAttribute('viewBox','0 0 '+width+' '+height);overlay.setAttribute('preserveAspectRatio','none');}
+    overlay.style.pointerEvents=state.visualEditMode?'auto':'none';
+    overlay.style.cursor=state.visualEditMode==='draw'?'crosshair':state.visualEditMode==='edit'?'move':'default';
+  }
+  function visualPoint(event){
+    const svg=$('pageLayoutOverlay'),rect=svg.getBoundingClientRect(),view=svg.viewBox.baseVal;
+    return {x:Math.max(0,Math.min(view.width,(event.clientX-rect.left)/rect.width*view.width)),y:Math.max(0,Math.min(view.height,(event.clientY-rect.top)/rect.height*view.height))};
+  }
+  async function finishVisualRegionEdit(page){
+    state.visualEditMode=null;state.visualEditRegionId=null;state.visualDraft=null;
+    await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
+  }
+  function bindVisualOverlay(){
+    const overlay=$('pageLayoutOverlay');
+    overlay.addEventListener('pointerdown',event=>{
+      const page=selectedPage();if(!page||!state.visualEditMode)return;
+      const point=visualPoint(event),target=event.target;
+      if(state.visualEditMode==='draw'){state.visualDraft={x0:point.x,y0:point.y,x1:point.x,y1:point.y};}
+      else if(state.visualEditMode==='edit'){
+        const region=(page.visualRegions||[]).find(r=>r.id===state.visualEditRegionId);if(!region)return;
+        const corner=target.dataset.regionHandle||'move';state.visualDraft={regionId:region.id,corner,start:point,original:{...region.bbox}};
+      }
+      overlay.setPointerCapture(event.pointerId);event.preventDefault();
+    });
+    overlay.addEventListener('pointermove',event=>{
+      if(!state.visualDraft)return;const point=visualPoint(event),page=selectedPage(),svg=$('pageLayoutOverlay');
+      if(state.visualEditMode==='draw'){state.visualDraft.x1=point.x;state.visualDraft.y1=point.y;}
+      else if(state.visualEditMode==='edit'){
+        const d=state.visualDraft,region=(page?.visualRegions||[]).find(r=>r.id===d.regionId);if(!region)return;
+        if(d.corner==='move'){const dx=point.x-d.start.x,dy=point.y-d.start.y,w=d.original.x1-d.original.x0,h=d.original.y1-d.original.y0;region.bbox={x0:Math.max(0,Math.min(svg.viewBox.baseVal.width-w,d.original.x0+dx)),y0:Math.max(0,Math.min(svg.viewBox.baseVal.height-h,d.original.y0+dy)),x1:0,y1:0};region.bbox.x1=region.bbox.x0+w;region.bbox.y1=region.bbox.y0+h;}
+        else{const b={...d.original};if(d.corner.includes('w'))b.x0=Math.min(point.x,b.x1-12);if(d.corner.includes('e'))b.x1=Math.max(point.x,b.x0+12);if(d.corner.includes('n'))b.y0=Math.min(point.y,b.y1-12);if(d.corner.includes('s'))b.y1=Math.max(point.y,b.y0+12);region.bbox=b;}
+      }
+      renderPageLayout(page);
+      if(state.visualEditMode==='draw'){const b=state.visualDraft,rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.setAttribute('x',Math.min(b.x0,b.x1));rect.setAttribute('y',Math.min(b.y0,b.y1));rect.setAttribute('width',Math.abs(b.x1-b.x0));rect.setAttribute('height',Math.abs(b.y1-b.y0));rect.setAttribute('class','visual-draft-rect');$('pageLayoutOverlay').appendChild(rect);}
+    });
+    overlay.addEventListener('pointerup',async event=>{
+      if(!state.visualDraft)return;const page=selectedPage(),draft=state.visualDraft;
+      if(state.visualEditMode==='draw'){
+        const x0=Math.min(draft.x0,draft.x1),y0=Math.min(draft.y0,draft.y1),x1=Math.max(draft.x0,draft.x1),y1=Math.max(draft.y0,draft.y1);
+        if(x1-x0>=12&&y1-y0>=12){page.visualRegions=page.visualRegions||[];page.visualRegions.push({id:'manual-'+Date.now(),source:'manual',kind:'review',bbox:{x0,y0,x1,y1},text:'',label:'Recorte manual — revisar'});}
+      }
+      await finishVisualRegionEdit(page);event.preventDefault();
+    });
+    overlay.addEventListener('pointercancel',()=>{state.visualDraft=null;});
   }
 
   function validRegionBox(box,width,height){
@@ -688,7 +758,7 @@
       }).sort((a,b)=>(b.area||0)-(a.area||0)).slice(0,24).map((b,index)=>{
         const padX=Math.max(7,(b.x1-b.x0)*.035),padY=Math.max(7,(b.y1-b.y0)*.035);
         const bbox={x0:Math.max(0,(b.x0-padX)/scale),y0:Math.max(0,(b.y0-padY)/scale),x1:Math.min(originalWidth,(b.x1+padX)/scale),y1:Math.min(originalHeight,(b.y1+padY)/scale)};
-        return {id:'visual-'+Math.round(b.x0)+'-'+Math.round(b.y0)+'-'+index,source:'contrast-region',kind:'graphic',bbox,text:'',label:'Elemento gráfico detectado'};
+        return {id:'visual-'+Math.round(b.x0)+'-'+Math.round(b.y0)+'-'+index,source:'contrast-region',kind:'review',bbox,text:'',label:'Candidato gráfico — revisar'};
       });
 
       const paragraphs=(page.ocrLayout&&page.ocrLayout.paragraphs||[]).filter(p=>validRegionBox(p.bbox,originalWidth,originalHeight)&&String(p.text||'').trim());
@@ -716,34 +786,55 @@
     }finally{if(bitmap)bitmap.close();}
   }
 
+  function clearVisualPreviewUrls(){state.visualPreviewUrls.forEach(url=>URL.revokeObjectURL(url));state.visualPreviewUrls.clear();}
+  function visualPreviewKey(page,region){return page.id+'::'+region.id;}
+  function addVisualActionButton(container,label,action,regionId,secondary=false){
+    const button=document.createElement('button');button.type='button';button.className='button '+(secondary?'button-outline':'button-secondary')+' button-small';button.textContent=label;button.dataset.visualAction=action;if(regionId)button.dataset.regionId=regionId;container.appendChild(button);return button;
+  }
   function renderVisualRegionPanel(page){
     const panel=$('visualRegionPanel'),list=$('visualRegionList'),summary=$('visualRegionSummary'),button=$('detectVisualRegionsButton');
     if(!page||!page.imageBlob){panel.classList.add('hidden');return;}
     panel.classList.remove('hidden');list.replaceChildren();button.disabled=!!state.busy;
+    clearVisualPreviewUrls();
     const regions=page.visualRegions||[],approved=regions.filter(r=>r.kind==='graphic').length,review=regions.filter(r=>r.kind==='review').length;
     summary.textContent=page.visualRegionAnalyzedAt
-      ? regions.length+' região(ões) sugeridas · '+approved+' como elemento gráfico · '+review+' aguardando sua decisão.'
+      ? regions.length+' região(ões) sugeridas · '+approved+' aprovadas como imagem · '+review+' aguardando revisão. Candidatos novos nunca entram automaticamente no livro.'
       : 'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
+    $('addVisualRegionButton').disabled=!!state.busy;
+    $('finishVisualRegionButton').classList.toggle('hidden',state.visualEditMode!=='draw');
     if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
     if(!regions.length){
       const empty=document.createElement('p');empty.className='visual-region-empty';
-      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado fora das regiões de texto. Isso não significa que a página não tenha elementos visuais.':'Use “Detectar elementos” para procurar ilustrações, logotipos, vinhetas e ornamentos.';
+      empty.textContent=page.visualRegionAnalyzedAt?'Nenhum elemento gráfico isolado foi detectado fora das regiões de texto. Isso não significa que a página não tenha elementos visuais. Você pode adicionar um recorte manual.':'Use “Detectar elementos” para procurar ilustrações, logotipos, vinhetas e ornamentos.';
       list.appendChild(empty);return;
     }
     regions.forEach((region,index)=>{
-      const row=document.createElement('div');row.className='visual-region-item';
+      const row=document.createElement('article');row.className='visual-region-item';row.dataset.regionCard=region.id;
+      const preview=document.createElement('div');preview.className='visual-region-preview';
+      const image=document.createElement('img');image.alt='Prévia do recorte '+(index+1);image.loading='lazy';image.dataset.previewRegion=region.id;
+      const placeholder=document.createElement('span');placeholder.textContent='Preparando prévia…';preview.append(image,placeholder);
       const copy=document.createElement('div');copy.className='visual-region-copy';
       const title=document.createElement('strong');title.textContent=region.label||('Região visual '+(index+1));
       const details=document.createElement('small');
-      details.textContent=region.source==='ocr-header'?'Texto localizado no cabeçalho; pode ser logotipo ou composição tipográfica.':region.source==='ocr-heading'?'Texto curto centralizado na parte superior; provável título.':'Área de alto contraste fora das caixas de texto reconhecidas.';
+      details.textContent=region.source==='ocr-header'?'Texto localizado no cabeçalho; pode ser logotipo ou composição tipográfica.':region.source==='ocr-heading'?'Texto curto centralizado na parte superior; provável título.':region.source==='manual'?'Recorte adicionado manualmente.':'Área de alto contraste fora das caixas de texto reconhecidas.';
       copy.append(title,details);
-      const controls=document.createElement('div');controls.className='visual-region-controls';
       const select=document.createElement('select');select.dataset.regionId=region.id;select.setAttribute('aria-label','Como tratar esta região visual');
-      [['graphic','Incorporar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
+      [['graphic','Aprovar como imagem'],['heading','Formatar como título'],['text','Manter como texto'],['review','Deixar para revisar'],['ignore','Ignorar região']].forEach(item=>{
         const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=region.kind===item[0];select.appendChild(option);
       });
-      controls.appendChild(select);row.append(copy,controls);list.appendChild(row);
+      const actions=document.createElement('div');actions.className='visual-region-actions';
+      addVisualActionButton(actions,'Ampliar','zoom',region.id,true);
+      addVisualActionButton(actions,'Ajustar recorte','edit',region.id,true);
+      addVisualActionButton(actions,'Dividir','split',region.id,true);
+      addVisualActionButton(actions,'Remover','remove',region.id,true);
+      const controls=document.createElement('div');controls.className='visual-region-controls';controls.append(select,actions);
+      row.append(preview,copy,controls);list.appendChild(row);
+      cropVisualRegionBlob(page,region).then(blob=>{
+        if(!list.isConnected||!list.querySelector('[data-region-card="'+CSS.escape(region.id)+'"]'))return;
+        const url=URL.createObjectURL(blob);state.visualPreviewUrls.set(visualPreviewKey(page,region),url);image.src=url;placeholder.remove();
+      }).catch(()=>{placeholder.textContent='Prévia indisponível';});
     });
+    renderPageLayout(page);
   }
 
   async function analyzeSelectedPageVisuals(){
@@ -1077,7 +1168,7 @@
   }
 
   async function init(){
-    bindEvents();
+    bindEvents();bindVisualOverlay();
     try{state.db=await openDb();state.projects=await allProjects();renderHome();$('newProjectButton').disabled=false;$('emptyCreateButton').disabled=false;}
     catch(error){showMessage('Armazenamento indisponível','Este navegador não liberou o armazenamento local. Abra o aplicativo no Chrome atualizado e tente novamente.');}
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
