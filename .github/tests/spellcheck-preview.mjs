@@ -262,6 +262,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(handleBox.x+handleBox.width/2+18,handleBox.y+handleBox.height/2+14,{steps:3});
   await page.mouse.up();
+  if(await page.locator('#finishVisualRegionButton').isVisible())await page.locator('#finishVisualRegionButton').click();
   await page.waitForFunction(()=>document.querySelectorAll('#pageLayoutOverlay [data-region-handle]').length===0);
   await page.locator('#addVisualRegionButton').click();
   const stageBox=await page.locator('#pageLayoutOverlay').boundingBox();
