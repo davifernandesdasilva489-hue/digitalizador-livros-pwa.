@@ -257,8 +257,11 @@ try {
   await page.mouse.down();
   await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
   await page.mouse.up();
-  const dragHandle=await page.locator('#visualRegionEditorCanvas').getAttribute('data-last-handle');
+  const dragCanvas=page.locator('#visualRegionEditorCanvas');
+  const dragHandle=await dragCanvas.getAttribute('data-last-handle');
   if(!['e','ne','se'].includes(dragHandle))throw new Error('O toque não selecionou a alça direita do recorte: '+dragHandle);
+  const previewBounds=JSON.parse((await dragCanvas.getAttribute('data-region-bounds'))||'{}');
+  if(!(previewBounds.x1<visualRegionBefore.bbox.x1-10))throw new Error('A alça foi selecionada ('+dragHandle+'), mas o movimento não atualizou o preview: '+JSON.stringify({before:visualRegionBefore.bbox,preview:previewBounds,canvas:await dragCanvas.boundingBox()}));
   await page.locator('#saveVisualRegionButton').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
   const adjustedRegion=await page.evaluate(async id=>{
