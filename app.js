@@ -582,7 +582,7 @@
     const hasLayout=!!(layout&&layout.imageWidth&&layout.imageHeight),hasVisuals=!!(page?.visualRegions?.length);
     panel.classList.toggle('hidden',!hasLayout);overlay.replaceChildren();
     if(!width||!height)return;
-    const layer=hasLayout?($('layoutLayerSelect').value||'blocks'):'visuals';
+    const layer=state.visualEditMode?'visuals':hasLayout?($('layoutLayerSelect').value||'blocks'):'visuals';
     const items=layer==='visuals'?(page.visualRegions||[]):(layout?.[layer]||[]);
     const colors={blocks:'#62d9d0',paragraphs:'#9ea7ff',lines:'#f3c66e',visuals:'#ff9b70'},ns='http://www.w3.org/2000/svg';
     items.forEach((item,i)=>{
@@ -773,7 +773,7 @@
         const text=String(p.text||'').trim(),box=p.bbox,center=(box.x0+box.x1)/2;
         const y=box.y0/originalHeight,wordCount=(text.match(/\S+/g)||[]).length;
         return y>=.14&&y<.42&&text.length<=75&&wordCount<=10&&(box.x1-box.x0)<originalWidth*.8&&Math.abs(center-originalWidth/2)<originalWidth*.28;
-      }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'heading',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Título ou subtítulo reconhecido'}));
+      }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'review',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Possível título — revisar'}));
       const unique=[];
       regions.sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0).forEach(region=>{
         const duplicate=unique.some(existing=>boxOverlapRatio(existing.bbox,region.bbox)>.72&&existing.source===region.source);
