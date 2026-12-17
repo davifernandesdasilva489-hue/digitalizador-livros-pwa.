@@ -234,9 +234,9 @@ try {
     return ['pagina-de-teste-vero','pagina-visual-sem-texto'].map(id=>{const page=p.pages.find(x=>x.id===id);return {id,kind:page.visualRecognition?.kind,regions:page.visualRegions||[]};});
   });
   const mixed=segmentedPages.find(x=>x.id==='pagina-de-teste-vero'),visualOnly=segmentedPages.find(x=>x.id==='pagina-visual-sem-texto');
-  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='review'))throw new Error('A vinheta colorida deve nascer como sugestão pendente de revisão: '+JSON.stringify(mixed?.regions));
-  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.kind==='review'))throw new Error('A página com desenho e sem texto não gerou sugestões pendentes: '+JSON.stringify(visualOnly));
-  console.log('PASS: candidatos gráficos e páginas visuais começam pendentes, sem aprovação automática.');
+  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='graphic'&&region.classificationMode==='automatic'&&Number.isFinite(region.reviewedAt)))throw new Error('A vinheta colorida não recebeu classificação automática como imagem: '+JSON.stringify(mixed?.regions));
+  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.classificationMode==='automatic'&&['graphic','heading','ignore'].includes(region.kind)))throw new Error('A página com desenho e sem texto não recebeu classificação visual automática: '+JSON.stringify(visualOnly));
+  console.log('PASS: candidatos gráficos, títulos e cabeçalhos recebem classificação automática persistida.');
 
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
   await page.locator('#visualRegionPanel').waitFor({state:'visible'});
