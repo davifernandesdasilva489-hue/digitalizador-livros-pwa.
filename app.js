@@ -1260,9 +1260,10 @@ $('visualRegionList').addEventListener('click',event=>{
         const letter=text.toLocaleLowerCase('pt-BR'),previous=output[output.length-1]||'',next=source[i+1]||'';
         if(previous&&previous.trim().slice(-1).toLocaleLowerCase('pt-BR')===letter)continue;
         if(next&&/^\p{Ll}/u.test(next)){
-          const firstWord=(next.match(/^\p{Ll}+/u)||[''])[0];
-          const prefix=letter==='a'&&firstWord.endsWith('s')?'As':text;
-          source[i+1]=prefix+' '+next;
+          // An isolated A between an unfinished sentence and a lowercase continuation
+          // is a frequent OCR remnant at the top of a photographed page.
+          if(letter==='a'&&previous&&!/[.!?…]["'”’)\]]*$/u.test(previous))continue;
+          source[i+1]=text+' '+next;
           continue;
         }
         if(!next||i===source.length-1)continue;
@@ -1273,6 +1274,13 @@ $('visualRegionList').addEventListener('click',event=>{
           const first=tokens[0].toLocaleLowerCase('pt-BR'),dictionary=state.spellDictionary;
           const unknown=!commonShortWords.has(first)&&(!dictionary?.loaded||!dictionary.check(first));
           if(unknown)continue;
+        }
+      }
+      if(output.length&&text.length>8&&/^\p{Ll}/u.test(text)){
+        const previous=output[output.length-1];
+        if(previous.length>12&&!/[.!?…]["'”’)\]]*$/u.test(previous)){
+          output[output.length-1]=previous.trimEnd()+' '+text.trimStart();
+          continue;
         }
       }
       output.push(text);
