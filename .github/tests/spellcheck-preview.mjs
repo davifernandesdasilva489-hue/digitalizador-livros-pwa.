@@ -433,8 +433,8 @@ try {
     splitWordAbsent:!pdfHtml.includes('do- mingo'),
     railwayWord:pdfHtml.includes('ferrovias passavam a jato'),
     crossPageContinuation:pdfHtml.includes('Os picos e quedas constantes de adrenalina eram exaustivos.'),
-    dialogueParagraph:pdfHtml.includes('<p>&quot;Merda&quot;, falei, me sentando ereto.</p>'),
-    dialogueNotHeading:!pdfHtml.includes('<h2 class="edition-heading editorial-heading">&quot;Merda&quot;, falei, me sentando ereto.</h2>')
+    dialogueParagraph:pdfHtml.includes('<p>"Merda", falei, me sentando ereto.</p>'),
+    dialogueNotHeading:!pdfHtml.includes('<h2 class="edition-heading editorial-heading">"Merda", falei, me sentando ereto.</h2>')
   };
   if(Object.values(pdfChecks).some(value=>!value)){
     const snippets=['Primeiro parágrafo','Texto corrigido manualmente','Texto termina com e','domingo','ferrovias','Os picos e quedas','Merda'].map(term=>{const index=pdfHtml.indexOf(term);return {term,index,context:index>=0?pdfHtml.slice(Math.max(0,index-80),index+180):''};});
