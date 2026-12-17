@@ -1,3 +1,8 @@
+# Digitalizador de Livros — beta 0.4.22
+## Faixas de digitalização nas bordas — beta 0.4.22
+- Descarta faixas muito alongadas e estreitas que encostam na borda da fotografia, evitando que lombadas e resíduos de captura sejam exportados como ilustrações.
+- Mantém a proteção de classificações manuais e inclui um caso de regressão proporcional ao recorte observado em uma página real do projeto.
+
 # Digitalizador de Livros — beta 0.4.21
 ## Recortes visuais parciais e fragmentos estreitos — beta 0.4.21
 - Reconhece recortes que cobrem apenas parte de uma linha OCR, evitando que fragmentos de texto sejam exportados como ilustrações duplicadas.
