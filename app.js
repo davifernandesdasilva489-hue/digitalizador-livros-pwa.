@@ -580,11 +580,14 @@ $('visualRegionList').addEventListener('click',event=>{
       if(layer==='visuals')rect.dataset.regionId=item.id;
       overlay.appendChild(rect);
     });
+    const blockCount=Array.isArray(layout.blocks)?layout.blocks.length:0;
+    const paragraphCount=Array.isArray(layout.paragraphs)?layout.paragraphs.length:0;
+    const lineCount=Array.isArray(layout.lines)?layout.lines.length:0;
     $('layoutSummary').textContent=layer==='visuals'
       ? items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.'
       : layer==='editorial'
         ? items.length+' bloco(s) no fluxo editorial. A ordem em duas colunas só é aplicada quando a geometria apresenta separação clara.'
-        : layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
+        : blockCount+' região(ões), '+paragraphCount+' parágrafo(s) e '+lineCount+' linha(s) retornados pelo OCR.';
     const img=$('pagePreview');
     if(img.complete&&img.naturalWidth){
       const scale=Math.min(1,360/img.naturalHeight);
