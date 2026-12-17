@@ -1,4 +1,4 @@
-const CACHE_NAME = 'digitalizador-shell-v0.4.15';
+const CACHE_NAME = 'digitalizador-shell-v0.4.16';
 const ASSET_CACHE_NAME = 'digitalizador-processing-assets-v1';
 
 // Somente dependências públicas, com versões/commits fixados no app.js.
