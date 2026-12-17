@@ -225,6 +225,12 @@
     if (!state.thumbUrls.has(page.id)) state.thumbUrls.set(page.id, URL.createObjectURL(page.imageBlob));
     return state.thumbUrls.get(page.id);
   }
+  function pageChapter(page) {
+    const chapter=String(page?.chapter||'').trim();
+    // Capítulo 1 era preenchido automaticamente nas versões anteriores.
+    // Só o preserva como título quando o usuário o confirmou explicitamente.
+    return chapter==='Capítulo 1'&&page?.chapterSource!=='manual'?'':chapter;
+  }
   function renderPageList() {
     const list = $('pageList'); list.replaceChildren();
     const pages = pageOrder(state.activeProject);
@@ -234,7 +240,7 @@
       button.className = `page-item ${page.id === state.selectedPageId ? 'active' : ''}`;
       button.dataset.pageId = page.id;
       const thumb = page.imageBlob ? `<img class="page-thumb" src="${thumbUrl(page)}" alt="">` : '<span class="page-mini-placeholder">▤</span>';
-      button.innerHTML = `${thumb}<span class="page-item-copy"><strong>${escapeHtml(page.printedPage ? `Página ${page.printedPage}` : `Captura ${index + 1}`)}</strong><small>${escapeHtml(page.chapter || 'Sem capítulo')}</small></span><i class="page-dot ${page.reviewed ? 'reviewed' : ''}"></i>`;
+      button.innerHTML = `${thumb}<span class="page-item-copy"><strong>${escapeHtml(page.printedPage ? `Página ${page.printedPage}` : `Captura ${index + 1}`)}</strong><small>${escapeHtml(pageChapter(page) || 'Sem capítulo')}</small></span><i class="page-dot ${page.reviewed ? 'reviewed' : ''}"></i>`;
       button.addEventListener('click', () => selectPage(page.id)); list.appendChild(button);
     });
   }
@@ -258,7 +264,7 @@
     if (!page) return;
     $('pageHeading').textContent = page.printedPage ? `Página ${page.printedPage}` : `Captura ${pageOrder(state.activeProject).findIndex(p => p.id === page.id) + 1}`;
     $('printedPageInput').value = page.printedPage || '';
-    $('chapterInput').value = page.chapter || '';
+    $('chapterInput').value = pageChapter(page);
     $('pageTextInput').value = page.text || '';
     $('wordCount').textContent = `${words(page.text || '')} palavras`;
     $('pageStatus').textContent = page.reviewed ? 'Conferida manualmente' : page.text ? 'Revisar' : 'Pendente';
@@ -491,7 +497,7 @@ $('visualRegionList').addEventListener('click',event=>{
       // File herda de Blob, mas alguns WebKit/Safari falham ao serializar o objeto
       // File diretamente no IndexedDB. Persiste um Blob simples com o mesmo MIME.
       const imageBlob = file.slice(0, file.size, file.type || 'application/octet-stream');
-      state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'});
+      state.activeProject.pages.push({id:makeId(),order:order++,filename:file.name,imageBlob,text:'',printedPage:'',chapter:'',chapterSource:'auto',reviewed:false,status:'pendente'});
     });
     await saveProject(); state.selectedPageId = state.activeProject.pages.at(-accepted.length).id; renderPageList(); renderEditor(); showToast(`${accepted.length} foto(s) adicionada(s).`); await warnIfStorageNearLimit();
   }
@@ -510,7 +516,7 @@ $('visualRegionList').addEventListener('click',event=>{
         canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
         await page.render({canvasContext:context,viewport}).promise;
         const blob = await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Não foi possível converter a página do PDF.')),'image/jpeg',0.9));
-        state.activeProject.pages.push({id:makeId(),order:order++,filename:`${file.name} · página ${n}`,imageBlob:blob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente',sourcePdfPage:n});
+        state.activeProject.pages.push({id:makeId(),order:order++,filename:`${file.name} · página ${n}`,imageBlob:blob,text:'',printedPage:'',chapter:'',chapterSource:'auto',reviewed:false,status:'pendente',sourcePdfPage:n});
         page.cleanup(); canvas.width=1; canvas.height=1;
       }
       await saveProject(); state.selectedPageId = state.activeProject.pages.at(-1)?.id || null; renderPageList(); renderEditor(); showToast(`${to-from+1} página(s) importada(s) do PDF.`); await warnIfStorageNearLimit();
@@ -984,8 +990,9 @@ $('visualRegionList').addEventListener('click',event=>{
     const numberedHeading=/^\d+(?:\.\d+)*[.)]?\s+\p{Lu}/u.test(text);
     const allCaps=text.length<=110&&/\p{L}/u.test(text)&&text===text.toLocaleUpperCase('pt-BR');
     const shortTitle=text.length<=110&&box.y0<=height*.42&&centered;
+    const shortStandaloneTitle=text.length<=36&&(text.match(/\S+/g)||[]).length<=5&&box.y0>=height*.14&&box.y0<=height*.38&&boxWidth<=width*.55;
     const prominent=typicalHeight>0&&boxHeight>=typicalHeight*1.35;
-    if(shortTitle&&(chapterHeading||numberedHeading||allCaps||prominent)) {
+    if(shortTitle&&(chapterHeading||numberedHeading||allCaps||prominent||shortStandaloneTitle)) {
       return {role:'heading',reason:'Trecho curto, centralizado e em posição compatível com título.'};
     }
     if(box.y0<=height*.09&&text.length<=100&&boxWidth<=width*.72) {
@@ -1112,7 +1119,7 @@ $('visualRegionList').addEventListener('click',event=>{
 
   function pageExportBlocks(page){
     const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
-    const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity));
+    const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity)&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim()));
     const useGeometry=detected.length===paragraphs.length&&comparableParagraphText(detected.map(item=>item.text).join(' '))===comparableParagraphText(paragraphs.join(' '));
     const height=page&&page.ocrLayout&&page.ocrLayout.imageHeight||Math.max(1,paragraphs.length);
     const widths=useGeometry?detected.map(item=>item.bbox.y1-item.bbox.y0).sort((a,b)=>a-b):[];
@@ -1132,7 +1139,7 @@ $('visualRegionList').addEventListener('click',event=>{
       if(region.kind==='graphic')blocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
       else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
-    const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading'].includes(region.kind));
+    const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
     const filtered=blocks.filter(block=>{
       if(block.type!=='text')return true;
       return !suppressors.some(region=>{
@@ -1237,9 +1244,8 @@ $('visualRegionList').addEventListener('click',event=>{
     return String(text||'').normalize('NFC').replace(/\u00ad/g,'').replace(/\s+/gu,' ').trim();
   }
   function stripLeadingCaptureMarker(text) {
-    // Remove apenas um rótulo isolado no início da transcrição; nunca altera o texto salvo.
-    // Rótulos antigos da interface podem ter sido copiados para o OCR em versões anteriores.
-    return String(text || '').replace(/^\uFEFF?\s*Captura\s+\d+\s*(?:\r?\n)+/iu, '');
+    // Remove rótulos de captura isolados em qualquer linha; não altera a transcrição salva.
+    return String(text || '').replace(/(^|\n)\s*Captura\s+\d+\s*(?=\n|$)/giu, '$1');
   }
   function pageExportParagraphs(page) {
     const cleanText = stripLeadingCaptureMarker(page?.text);
@@ -1249,8 +1255,7 @@ $('visualRegionList').addEventListener('click',event=>{
       .filter(item => item?.bbox && [item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
         && item.bbox.x1 > item.bbox.x0 && item.bbox.y1 > item.bbox.y0)
       .map(item => String(item.text || '').trim().replace(/\s*\n\s*/g,' '))
-      .filter(Boolean);
-    if (/^Captura\s+\d+$/iu.test(detected[0] || '')) detected.shift();
+      .filter(text => text && !/^Captura\s+\d+$/iu.test(text));
     if (!detected.length) return fallback;
 
     // Use geometry only while its OCR text still matches the editable transcript.
@@ -1264,7 +1269,7 @@ $('visualRegionList').addEventListener('click',event=>{
     const pages=pageOrder(project),groups=[];
     let currentGroup=null;
     pages.forEach(page=>{
-      const chapter=(page.chapter||'Capítulo 1').trim();
+      const chapter=pageChapter(page);
       // A chapter can reappear later in a book. Only merge consecutive pages so
       // exports never move a later section back to an earlier position.
       if(!currentGroup||currentGroup.title!==chapter){
@@ -1315,10 +1320,11 @@ $('visualRegionList').addEventListener('click',event=>{
             }
           }
         }
-        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>'+esc(group.title)+'</h1>'+contentParts.join('')+'</body></html>';
+        const chapterHeading=group.title?'<h1>'+esc(group.title)+'</h1>':'';
+        const xhtml='<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>'+esc(group.title||project.title)+'</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body>'+chapterHeading+contentParts.join('')+'</body></html>';
         oebps.file(filename,xhtml);
         manifest.push('<item id="'+id+'" href="'+filename+'" media-type="application/xhtml+xml"/>');
-        spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title)+'</a></li>');
+        spine.push('<itemref idref="'+id+'"/>');chapterLinks.push('<li><a href="'+filename+'">'+esc(group.title||'Conteúdo')+'</a></li>');
       }
       oebps.file('nav.xhtml','<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><title>Navegação</title></head><body><nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>'+chapterLinks.join('')+'</ol></nav></body></html>');
       manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
@@ -1358,7 +1364,8 @@ $('visualRegionList').addEventListener('click',event=>{
             }
           }
         }
-        chapters.push('<section class="chapter"><h1>'+esc(group.title)+'</h1>'+parts.join('')+'</section>');
+        const chapterHeading=group.title?'<h1>'+esc(group.title)+'</h1>':'';
+        chapters.push('<section class="chapter">'+chapterHeading+parts.join('')+'</section>');
       }
       const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(project.title)+'</title><style>'+
         '@page{size:A5 portrait;margin:18mm 14mm 18mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Georgia,"Times New Roman",serif;color:#111;font-size:12pt;line-height:1.55}'+
