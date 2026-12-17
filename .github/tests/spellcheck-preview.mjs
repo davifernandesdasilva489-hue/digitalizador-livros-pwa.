@@ -478,8 +478,10 @@ try {
   const backupPath = '/tmp/digitalizador-livros-backup.json';
   await backupDownload.saveAs(backupPath);
   const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
+  const backupEditorialPage=backupPayload.project.pages.find(item=>item.id==='duas-colunas');
   if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 7 ||
-      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
+      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:')) ||
+      !(backupEditorialPage?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key.includes('Legenda manual da coluna esquerda.'))) {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
   await page.locator('#restoreInput').setInputFiles(backupPath);
@@ -508,10 +510,11 @@ try {
         (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength > 0) ||
         (item.imageBlob instanceof Blob && item.imageBlob.size > 0)
       ),
-      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
+      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || '')),
+      hasEditorialRole: (project?.pages.find(item=>item.id==='duas-colunas')?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key.includes('Legenda manual da coluna esquerda.'))
     };
   });
-  if (restoredProject.pageCount !== 6 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
+  if (restoredProject.pageCount !== 7 || !restoredProject.hasImage || !restoredProject.hasRecognizedText || !restoredProject.hasEditorialRole) {
     throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
