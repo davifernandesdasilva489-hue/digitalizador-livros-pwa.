@@ -1245,7 +1245,7 @@ $('visualRegionList').addEventListener('click',event=>{
   }
   function stripLeadingCaptureMarker(text) {
     // Remove rótulos de captura isolados em qualquer linha; não altera a transcrição salva.
-    return String(text || '').replace(/(^|\n)\s*Captura\s+\d+\s*(?=\n|$)/giu, '$1');
+    return String(text || '').replace(/(^|\n)[ \t]*Captura\s+\d+[ \t]*(?:\n|$)/giu, '$1');
   }
   function pageExportParagraphs(page) {
     const cleanText = stripLeadingCaptureMarker(page?.text);
