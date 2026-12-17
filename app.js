@@ -1391,13 +1391,14 @@ $('visualRegionList').addEventListener('click',event=>{
   }
 
   async function autoRepairLineEndHyphenation(text){
-    const source=String(text||''),pattern=/([\p{L}]{2,})-[ \t]*(?:\r?\n[ \t]*|[ \t]+)([\p{Ll}]{2,})/gu;
+    const source=String(text||''),pattern=/([\p{L}]{2,})-[ \t]*(?:\r?\n[ \t]*|[ \t]+)([\p{L}]{2,})/gu;
     if(!pattern.test(source))return {text:source,repairs:[]};
     let dictionary;
     try{dictionary=await ensurePortugueseDictionary();}catch(_){return {text:source,repairs:[]};}
     const repairs=[];
     const repaired=source.replace(pattern,(match,left,right)=>{
-      const joined=left+right,hyphenated=left+'-'+right;
+      const normalizedRight=right.charAt(0).toLocaleLowerCase('pt-BR')+right.slice(1);
+      const joined=left+normalizedRight,hyphenated=left+'-'+right;
       if(dictionary.check(joined)&&!dictionary.check(hyphenated)){
         repairs.push({type:'line-end-hyphenation',from:match,to:joined});
         return joined;
@@ -1409,7 +1410,7 @@ $('visualRegionList').addEventListener('click',event=>{
   async function autoRepairProjectText(project){
     let changed=0;
     for(const page of project?.pages||[]){
-      if(!/([\p{L}]{2,})-[ \t]*(?:\r?\n[ \t]*|[ \t]+)[\p{Ll}]{2,}/u.test(String(page.text||'')))continue;
+      if(!/([\p{L}]{2,})-[ \t]*(?:\r?\n[ \t]*|[ \t]+)[\p{L}]{2,}/u.test(String(page.text||'')))continue;
       const result=await autoRepairLineEndHyphenation(page.text);
       if(result.repairs.length){
         page.ocrRawText=page.ocrRawText||page.text;
