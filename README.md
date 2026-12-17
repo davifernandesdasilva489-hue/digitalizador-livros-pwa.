@@ -1,4 +1,12 @@
-# Digitalizador de Livros — beta 0.4.14
+# Digitalizador de Livros — beta 0.4.18
+
+## Classificação visual automática — beta 0.4.18
+- Regiões detectadas por contraste são classificadas automaticamente como elementos gráficos quando correspondem ao tipo sugerido pelo detector.
+- Títulos curtos identificados pela geometria são classificados como títulos editoriais.
+- Cabeçalhos/logotipos identificados no topo são ignorados no texto corrido, preservando a fotografia original.
+- As decisões automáticas são registradas no projeto e exibidas no painel; regiões desenhadas/divididas manualmente continuam exigindo decisão explícita.
+- A exportação EPUB/PDF aplica as sugestões pendentes reconhecidas antes de validar se ainda há regiões que exigem revisão manual.
+
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -34,6 +42,24 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 9. No Android, abra o endereço no Chrome, entre no menu ⋮ e escolha **Instalar aplicativo** ou **Adicionar à tela inicial**.
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+## Reconstrução da estrutura editorial — versão 0.4.17
+
+### Ajustes de reconstrução editorial — beta 0.4.17
+- Páginas novas/importadas não recebem um capítulo presumido; capítulos são registrados quando informados pelo usuário.
+- Títulos curtos e centralizados, como títulos de uma palavra, podem ser sugeridos como títulos editoriais.
+- A sugestão de título por altura é mais conservadora e não deve promover parágrafos largos de duas linhas a cabeçalhos.
+- Marcadores isolados de captura são removidos da exportação sem criar uma quebra de parágrafo adicional.
+- Regiões OCR de cabeçalho/logo marcadas como ignorar são excluídas do corpo exportado; a transcrição original permanece disponível para revisão.
+- Teste de regressão sintético cobre uma página de livro com logotipo, título centralizado, texto corrido e fólio.
+
+
+- A análise geométrica pode sugerir a função de blocos de texto: título/subtítulo, legenda, cabeçalho, número impresso ou separador de cena.
+- As sugestões aparecem em um painel por bloco e podem ser corrigidas manualmente. A classificação é armazenada como metadado do projeto; não reescreve nem elimina a transcrição.
+- A exportação EPUB/PDF aplica estilos sem alterar o conteúdo textual original.
+- Em páginas com duas colunas, a sequência esquerda→direita só é adotada quando a geometria indica dois grupos claramente separados. Se a separação é ambígua ou sugere mais colunas, o aplicativo mantém a ordem vertical anterior.
+- O fluxo de exportação continua exigindo revisão dos recortes gráficos. A classificação de blocos de texto não substitui a comparação com a fotografia.
+- A detecção ainda é heurística: capitulares, tabelas, notas laterais, caixas, colunas irregulares e relações complexas entre imagem e legenda podem exigir correção manual. A versão não afirma reconstruir automaticamente toda a diagramação original.
 
 ## Segmentação e composição de elementos visuais — versão 0.4.13
 

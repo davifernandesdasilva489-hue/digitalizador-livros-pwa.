@@ -106,6 +106,7 @@ try {
             text: '',
             printedPage: '',
             chapter: 'Capítulo 1',
+            chapterSource: 'manual',
             reviewed: false,
             status: 'pendente'
           }];
@@ -158,19 +159,19 @@ try {
   // Testa também o pipeline OCR com uma página sintética, sem usar fotos de livros.
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
-    canvas.width = 1800; canvas.height = 1200;
+    canvas.width = 1400; canvas.height = 1000;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#111111';
-    ctx.font = 'bold 68px Georgia';
-    ctx.fillText('A METAMORFOSE DOS INSETOS', 100, 250);
-    ctx.font = '54px Georgia';
-    ctx.fillText('A entomologia estuda os insetos.', 100, 390);
-    ctx.fillText('A diversidade biologica e importante.', 100, 500);
+    ctx.font = 'bold 54px Georgia';
+    ctx.fillText('A METAMORFOSE DOS INSETOS', 80, 210);
+    ctx.font = '42px Georgia';
+    ctx.fillText('A entomologia estuda os insetos.', 80, 325);
+    ctx.fillText('A diversidade biologica e importante.', 80, 420);
     // Vinheta colorida separada do corpo do texto: deve virar um recorte, não uma página inteira.
-    ctx.fillStyle='#b9362f';ctx.beginPath();ctx.arc(1500,820,78,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(1500,820,34,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#b9362f';ctx.fillRect(1488,790,24,60);
+    ctx.fillStyle='#b9362f';ctx.beginPath();ctx.arc(1165,690,60,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(1165,690,26,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#b9362f';ctx.fillRect(1156,660,18,45);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     // Página sintética sem texto: um desenho branco em papel escuro, como uma vinheta editorial.
     const visualCanvas=document.createElement('canvas');visualCanvas.width=1800;visualCanvas.height=1200;
@@ -195,7 +196,7 @@ try {
           target.text = '';
           target.imageBlob = blob;
           target.ocrConfidence = null;
-          project.pages.push({id:'pagina-visual-sem-texto',order:1,filename:'vinheta-sem-texto.png',imageBlob:visualBlob,text:'',printedPage:'',chapter:'Capítulo 1',reviewed:false,status:'pendente'});
+          project.pages.push({id:'pagina-visual-sem-texto',order:1,filename:'vinheta-sem-texto.png',imageBlob:visualBlob,text:'',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual',reviewed:false,status:'pendente'});
           store.put(project);
         };
         request.onerror = () => reject(request.error);
@@ -221,9 +222,11 @@ try {
 
   const ocrText = await page.locator('#pageTextInput').inputValue();
   if (!/metamorfose/i.test(ocrText)) throw new Error('OCR não reconheceu a palavra de teste: ' + ocrText);
-  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].ocrLayout});
-  if(!layout?.imageWidth||!layout?.imageHeight||!Array.isArray(layout.lines)||!layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
-  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
+  const layout=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();const item=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0];const imageBlob=item.imageBlob instanceof Blob?item.imageBlob:(item.imageBuffer instanceof ArrayBuffer?new Blob([item.imageBuffer],{type:item.imageType||'image/png'}):null);if(!imageBlob)throw new Error('A imagem sintética não está disponível em Blob nem em ArrayBuffer.');const bitmap=await createImageBitmap(imageBlob);const dimensions={width:bitmap.width,height:bitmap.height};bitmap.close();const boxes=(item.ocrLayout?.lines||[]).map(line=>line.bbox);return {layout:item.ocrLayout,dimensions,preprocessing:item.ocrPreprocessing,passes:item.ocrPasses,maxX:Math.max(0,...boxes.map(box=>box.x1)),maxY:Math.max(0,...boxes.map(box=>box.y1))}});
+  if(!layout.layout?.imageWidth||!layout.layout?.imageHeight||!Array.isArray(layout.layout.lines)||!layout.layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
+  if(layout.layout.imageWidth!==1400||layout.layout.imageHeight!==1000||layout.maxX>layout.dimensions.width+2||layout.maxY>layout.dimensions.height+2)throw new Error('As caixas do OCR não foram convertidas para as dimensões da fotografia original: '+JSON.stringify(layout));
+  if(!['contrast','adaptive-local','original'].includes(layout.preprocessing)||!Number.isFinite(layout.passes)||layout.passes<1)throw new Error('O processamento OCR não registrou suas variantes e passagens: '+JSON.stringify(layout));
+  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
   const segmentedPages=await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5);
@@ -233,102 +236,74 @@ try {
     return ['pagina-de-teste-vero','pagina-visual-sem-texto'].map(id=>{const page=p.pages.find(x=>x.id===id);return {id,kind:page.visualRecognition?.kind,regions:page.visualRegions||[]};});
   });
   const mixed=segmentedPages.find(x=>x.id==='pagina-de-teste-vero'),visualOnly=segmentedPages.find(x=>x.id==='pagina-visual-sem-texto');
-  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='review'))throw new Error('A vinheta colorida deve nascer como sugestão pendente de revisão: '+JSON.stringify(mixed?.regions));
-  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.kind==='review'))throw new Error('A página com desenho e sem texto não gerou sugestões pendentes: '+JSON.stringify(visualOnly));
-  console.log('PASS: candidatos gráficos e páginas visuais começam pendentes, sem aprovação automática.');
+  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='graphic'&&region.classificationMode==='automatic'&&Number.isFinite(region.reviewedAt)))throw new Error('A vinheta colorida não recebeu classificação automática como imagem: '+JSON.stringify(mixed?.regions));
+  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.classificationMode==='automatic'&&['graphic','heading','ignore'].includes(region.kind)))throw new Error('A página com desenho e sem texto não recebeu classificação visual automática: '+JSON.stringify(visualOnly));
+  console.log('PASS: candidatos gráficos, títulos e cabeçalhos recebem classificação automática persistida.');
 
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
   await page.locator('#visualRegionPanel').waitFor({state:'visible'});
-  await page.locator('#visualRegionList canvas.visual-region-thumb').first().waitFor({state:'visible',timeout:15000});
-  const thumbCount=await page.locator('#visualRegionList canvas.visual-region-thumb').count();
-  if(thumbCount<1)throw new Error('As sugestões não exibiram miniaturas reais dos recortes.');
-  const firstRegionButton=page.locator('#visualRegionList [data-region-edit]').first();
-  const adjustedRegionId=await firstRegionButton.getAttribute('data-region-edit');
-  await firstRegionButton.click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
-  const visualRegionBefore=visualOnly.regions.find(region=>region.id===adjustedRegionId);
-  const editorCanvasBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
-  if(!visualRegionBefore||!editorCanvasBox)throw new Error('Não foi possível localizar a borda do recorte para ajuste por arraste.');
-  const sourceImageWidth=1800,sourceImageHeight=1200;
-  const rightEdgeX=editorCanvasBox.x+visualRegionBefore.bbox.x1/sourceImageWidth*editorCanvasBox.width;
-  const middleY=editorCanvasBox.y+(visualRegionBefore.bbox.y0+visualRegionBefore.bbox.y1)/2/sourceImageHeight*editorCanvasBox.height;
-  await page.mouse.move(rightEdgeX,middleY);
-  await page.mouse.down();
-  await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
-  await page.mouse.up();
-  const dragCanvas=page.locator('#visualRegionEditorCanvas');
-  const dragHandle=await dragCanvas.getAttribute('data-last-handle');
-  if(!['e','ne','se'].includes(dragHandle))throw new Error('O toque não selecionou a alça direita do recorte: '+dragHandle);
-  const previewBounds=JSON.parse((await dragCanvas.getAttribute('data-region-bounds'))||'{}');
-  if(!(previewBounds.x1<visualRegionBefore.bbox.x1-10))throw new Error('A alça foi selecionada ('+dragHandle+'), mas o movimento não atualizou o preview: '+JSON.stringify({before:visualRegionBefore.bbox,preview:previewBounds,canvas:await dragCanvas.boundingBox()}));
-  await page.locator('#saveVisualRegionButton').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
-  const adjustedRegion=await page.evaluate(async id=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='pagina-visual-sem-texto');return page.visualRegions.find(x=>x.id===id);
-  },adjustedRegionId);
-  if(!adjustedRegion||adjustedRegion.bbox.x1>=visualRegionBefore.bbox.x1-10||adjustedRegion.kind!=='review')throw new Error('O arraste da borda não alterou e salvou o recorte como pendente de nova revisão: '+JSON.stringify({before:visualRegionBefore,after:adjustedRegion}));
-  console.log('PASS: miniatura ampliada, alça de redimensionamento e persistência dos novos limites.');
-
-  await page.locator('#visualRegionList [data-add-visual-region]').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  const editorBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
-  if(!editorBox)throw new Error('A imagem original não apareceu no editor de nova região.');
-  await page.mouse.move(editorBox.x+editorBox.width*.18,editorBox.y+editorBox.height*.18);
-  await page.mouse.down();
-  await page.mouse.move(editorBox.x+editorBox.width*.52,editorBox.y+editorBox.height*.54,{steps:8});
-  await page.mouse.up();
-  if(!await page.locator('#saveVisualRegionButton').isEnabled())throw new Error('O desenho manual de uma região não habilitou o salvamento.');
-  await page.locator('#saveVisualRegionButton').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
-  const manualRegionId=await page.locator('#visualRegionList .visual-region-item[data-region-id^="manual-"]').last().getAttribute('data-region-id');
-  if(!manualRegionId)throw new Error('A região desenhada manualmente não foi adicionada à lista.');
-  await page.locator('#visualRegionList .visual-region-item[data-region-id="'+manualRegionId+'"] [data-region-edit]').last().click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  if(!await page.locator('#splitVisualVerticalButton').isVisible())throw new Error('As opções de divisão não apareceram no editor.');
-  await page.locator('#splitVisualVerticalButton').click();
-  await page.waitForFunction(()=>document.querySelectorAll('#visualRegionList .visual-region-item[data-region-id^="split-"]').length===2,null,{timeout:15000});
-  console.log('PASS: foi possível desenhar uma região ausente e dividi-la em duas partes revisáveis.');
-
-  await page.locator('#exportEpubButton').click();
-  await page.locator('#messageDialog').waitFor({state:'visible'});
-  const blockedMessage=await page.locator('#messageBody').textContent();
-  if(!blockedMessage.includes('aguardam uma decisão'))throw new Error('A exportação não bloqueou regiões ainda pendentes.');
-  await page.locator('#confirmMessageButton').click();
-  const pageTwoIds=await page.locator('#visualRegionList select[data-region-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.regionId));
-  const approvedInUi=pageTwoIds[0];
-  await page.locator('#visualRegionList select[data-region-id="'+approvedInUi+'"]').selectOption('graphic');
-  const uiDecisionSaved=await page.waitForFunction(async id=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),regions=p.pages.flatMap(page=>page.visualRegions||[]);
-    return regions.some(region=>region.id===id&&region.kind==='graphic'&&Number.isFinite(region.reviewedAt));
-  },approvedInUi);
-  if(!uiDecisionSaved)throw new Error('A classificação escolhida na interface não foi registrada como decisão humana.');
-  await page.evaluate(async()=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind='ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
-    db.close();
-  });
-  const decisionState=await page.evaluate(async()=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO');return p.pages.flatMap(page=>page.visualRegions||[]).filter(region=>region.kind==='review'||!region.reviewedAt&&region.source==='contrast-region').length;
-  });
-  if(decisionState!==0)throw new Error('Ainda existem regiões sem decisão explícita antes da exportação: '+decisionState);
-  console.log('PASS: cada região foi explicitamente classificada e a exportação deixou de aceitar sugestões pendentes.');
-
+  await page.waitForFunction(()=>document.querySelector('#visualRegionSummary')?.textContent.includes('classificadas automaticamente'),null,{timeout:15000});
+  const automaticPanel=await page.evaluate(()=>({
+    summary:document.querySelector('#visualRegionSummary')?.textContent||'',
+    manualSelectors:document.querySelectorAll('#visualRegionList select[data-region-id]').length,
+    manualEditors:document.querySelectorAll('#visualRegionList [data-region-edit]').length,
+    manualAddButtons:document.querySelectorAll('#visualRegionList [data-add-visual-region]').length
+  }));
+  if(!automaticPanel.summary.includes('0 exceção')||automaticPanel.manualSelectors||automaticPanel.manualEditors||automaticPanel.manualAddButtons)
+    throw new Error('A interface ainda exige classificação ou ajuste manual de regiões: '+JSON.stringify(automaticPanel));
+  console.log('PASS: os recortes são classificados automaticamente e não há controles de classificação manual.');
   const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
   if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
   await page.locator('#autoCheckPanel').waitFor({state:'visible'});
   console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
-  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1'});p.pages.push({id:'geometria-paragrafos',order:2,filename:'pagina-paragrafos.jpg',text:'Captura 3\nPrimeiro parágrafo com duas linhas.\nContinuação da primeira unidade.\nSegundo parágrafo iniciado abaixo.',printedPage:'',chapter:'Capítulo 1',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'capture',bbox:{x0:700,y0:100,x1:900,y1:130},text:'Captura 3'},{id:'p1',bbox:{x0:100,y0:200,x1:1600,y1:360},text:'Primeiro parágrafo com duas linhas. Continuação da primeira unidade.'},{id:'p2',bbox:{x0:100,y0:430,x1:1600,y1:510},text:'Segundo parágrafo iniciado abaixo.'}]}});p.pages.push({id:'edicao-manual',order:3,filename:'pagina-edicao-manual.jpg',text:'Texto corrigido manualmente deve ser mantido.',printedPage:'',chapter:'Capítulo 1',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'old',bbox:{x0:100,y0:200,x1:1600,y1:300},text:'Texto antigo do OCR.'}]}});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'geometria-paragrafos',order:6,filename:'zzzzzz-paragrafo-editorial.jpg',imageBlob,text:'E.L.A.S.\nTANA FRENCH ÁRVORE DE OSSOS\nTrês\nCaptura 3\nPrimeiro parágrafo com duas linhas.\nContinuação da primeira unidade.\nSegundo parágrafo iniciado abaixo.\n97',printedPage:'97',chapter:'Capítulo 1',chapterSource:'auto',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'logo-1',bbox:{x0:700,y0:45,x1:1100,y1:100},text:'E.L.A.S.'},{id:'logo-2',bbox:{x0:680,y0:110,x1:1120,y1:190},text:'TANA FRENCH ÁRVORE DE OSSOS'},{id:'title-tres',bbox:{x0:760,y0:250,x1:1040,y1:320},text:'Três'},{id:'capture',bbox:{x0:800,y0:350,x1:1000,y1:390},text:'Captura 3'},{id:'p1',bbox:{x0:120,y0:440,x1:1680,y1:600},text:'Primeiro parágrafo com duas linhas. Continuação da primeira unidade.'},{id:'p2',bbox:{x0:120,y0:650,x1:1680,y1:790},text:'Segundo parágrafo iniciado abaixo.'},{id:'folio-97',bbox:{x0:870,y0:1090,x1:930,y1:1140},text:'97'}]},visualRegions:[{id:'header-logo',source:'ocr-header',kind:'review',bbox:{x0:650,y0:35,x1:1150,y1:200},text:'E.L.A.S. TANA FRENCH ÁRVORE DE OSSOS',label:'Logotipo editorial',reviewedAt:null},{id:'heading-tres-region',source:'contrast-region',kind:'review',suggestedKind:'graphic',bbox:{x0:760,y0:250,x1:1040,y1:320},text:'',label:'Candidato de contraste',reviewedAt:null},{id:'folio-97-region',source:'contrast-region',kind:'review',suggestedKind:'graphic',bbox:{x0:870,y0:1090,x1:930,y1:1140},text:'',label:'Candidato de contraste',reviewedAt:null}]});p.pages.push({id:'edicao-manual',order:3,filename:'pagina-edicao-manual.jpg',text:'Texto corrigido manualmente deve ser mantido.\n\nO compro-\nmisso está registrado.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'old',bbox:{x0:100,y0:200,x1:1600,y1:300},text:'Texto antigo do OCR.'}]}});p.pages.push({id:'duas-colunas',order:4,filename:'zzzz-duas-colunas.jpg',text:'CAPÍTULO 2\nColuna esquerda primeiro parágrafo.\nColuna esquerda segundo parágrafo.\nColuna direita primeiro parágrafo.\nColuna direita segundo parágrafo.\nLegenda manual da coluna esquerda.\n42',printedPage:'',chapter:'Capítulo 2',editorialRoles:[{key:'5:Legenda manual da coluna esquerda.',role:'folio'}],ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'chapter-title',bbox:{x0:550,y0:50,x1:1250,y1:110},text:'CAPÍTULO 2'},{id:'left-1',bbox:{x0:120,y0:200,x1:780,y1:350},text:'Coluna esquerda primeiro parágrafo.'},{id:'left-2',bbox:{x0:120,y0:400,x1:780,y1:550},text:'Coluna esquerda segundo parágrafo.'},{id:'right-1',bbox:{x0:1000,y0:200,x1:1660,y1:350},text:'Coluna direita primeiro parágrafo.'},{id:'right-2',bbox:{x0:1000,y0:400,x1:1660,y1:550},text:'Coluna direita segundo parágrafo.'},{id:'manual-caption',bbox:{x0:120,y0:590,x1:780,y1:640},text:'Legenda manual da coluna esquerda.'},{id:'folio',bbox:{x0:860,y0:1100,x1:940,y1:1140},text:'42'}]}});p.pages.push({id:'capitulo-1-retorno',order:5,filename:'zzzzz-retorno-capitulo-1.txt',text:'Retorno ao capítulo um.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
   await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Páginas organizadas automaticamente'), null, { timeout: 15000 });
+  const editorialPageButton=page.locator('#pageList .page-item[data-page-id="duas-colunas"]');
+  await editorialPageButton.waitFor({state:'visible',timeout:15000});
+  await editorialPageButton.click();
+  await page.waitForFunction(()=>document.querySelector('#pageEditor')?.dataset.pageId==='duas-colunas',null,{timeout:15000});
+  await page.locator('#editorialStructurePanel').waitFor({state:'visible'});
+  const captionRow=page.locator('.editorial-structure-item[data-editorial-key="block:manual-caption"]');
+  if(await captionRow.count()!==1){
+    const diagnostic=await page.evaluate(async()=>{
+      const req=indexedDB.open('digitalizador-livros-local',5);
+      const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+      const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+      db.close();
+      const project=all.find(item=>item.title==='TESTE AUTOMATIZADO VERO');
+      const target=project?.pages.find(item=>item.id==='duas-colunas');
+      return {
+        pageId:document.querySelector('#pageEditor')?.dataset.pageId,
+        panelPageId:document.querySelector('#editorialStructurePanel')?.dataset.pageId,
+        panelHidden:document.querySelector('#editorialStructurePanel')?.classList.contains('hidden'),
+        summary:document.querySelector('#editorialStructureSummary')?.textContent,
+        rows:[...document.querySelectorAll('.editorial-structure-item')].map(row=>({key:row.dataset.editorialKey,text:row.querySelector('strong')?.textContent})),
+        inputText:document.querySelector('#pageTextInput')?.value,
+        dbText:target?.text,
+        dbLayoutParagraphs:target?.ocrLayout?.paragraphs?.map(item=>({id:item.id,text:item.text,bbox:item.bbox})),
+        dbEditorialRoles:target?.editorialRoles,
+        pageIds:project?.pages.map(item=>item.id)
+      };
+    });
+    throw new Error('A classificação manual não encontrou o bloco estável da legenda: '+JSON.stringify(diagnostic));
+  }
+  if(await captionRow.locator('select').inputValue()!=='folio')throw new Error('A compatibilidade com a classificação editorial legada não foi carregada.');
+  await captionRow.locator('select').selectOption('caption');
+  await page.waitForFunction(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5);
+    const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();
+    const project=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO');
+    const pageData=project.pages.find(item=>item.id==='duas-colunas');
+    const roles=pageData.editorialRoles||[];
+    return roles.some(item=>item.role==='caption'&&item.key==='block:manual-caption')&&!roles.some(item=>item.key==='5:Legenda manual da coluna esquerda.');
+  },null,{timeout:15000});
+  console.log('PASS: classificação editorial corrigida manualmente e persistida no projeto.');
+
   const ordered=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages.filter(p=>p.id.startsWith('ordem-')).sort((a,b)=>a.order-b.order).map(p=>p.filename)});
   if(ordered.join('|')!=='pagina-2.jpg|pagina-10.jpg')throw new Error('Ordenação natural incorreta: '+ordered.join(', '));
   console.log('PASS: organização automática ordenou arquivos sem exigir número impresso.');
@@ -363,11 +338,13 @@ try {
     const blob = window.__generatedDownloadBlobs?.[0];
     if (!blob || typeof JSZip === 'undefined') throw new Error('O EPUB não gerou um Blob acessível para validação.');
     const zip = await JSZip.loadAsync(blob);
-    const chapterFile = zip.file('OEBPS/chapter-1.xhtml');
+    const chapterPaths=Object.keys(zip.files).filter(name=>/^OEBPS\/chapter-\d+\.xhtml$/.test(name)).sort((a,b)=>Number(a.match(/chapter-(\d+)/)[1])-Number(b.match(/chapter-(\d+)/)[1]));
     const mimeFile = zip.file('mimetype');
-    if (!chapterFile || !mimeFile) throw new Error('O EPUB não contém o capítulo ou o arquivo mimetype esperado.');
+    if (!chapterPaths.length || !mimeFile) throw new Error('O EPUB não contém capítulos ou o arquivo mimetype esperado.');
     const mime = await mimeFile.async('string');
-    const chapter = await chapterFile.async('string');
+    const chapters = await Promise.all(chapterPaths.map(async name=>zip.file(name).async('string')));
+    const chapter = chapters.join('\n');
+    const chapterTitles=chapters.map(source=>source.match(/<h1>([\s\S]*?)<\/h1>/)?.[1]||'');
     if (!chapter.includes('xmlns="http://www.w3.org/1999/xhtml"') || !chapter.includes('xml:lang="pt-BR"')) {
       throw new Error('O capítulo XHTML não declara namespace e idioma corretamente.');
     }
@@ -377,11 +354,12 @@ try {
       binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
     }
     const images=Object.keys(zip.files).filter(name=>name.startsWith('OEBPS/images/'));
-    return { mime, chapter, images, epubBase64: btoa(binary) };
+    return { mime, chapter, chapters, chapterTitles, images, epubBase64: btoa(binary) };
   });
   if (epubOutput.mime !== 'application/epub+zip' || !/METAMORFOSE/i.test(epubOutput.chapter) || !epubOutput.chapter.includes('texto de teste')) {
     throw new Error('O conteúdo real do EPUB não preservou os textos esperados: ' + epubOutput.chapter.slice(0, 500));
   }
+  if(epubOutput.chapterTitles.filter(Boolean).join('|')!=='Capítulo 1|Capítulo 2|Capítulo 1'||epubOutput.chapterTitles.at(-1)!=='') throw new Error('O EPUB juntou capítulos não consecutivos ou inventou um título para páginas sem capítulo: '+JSON.stringify(epubOutput.chapterTitles));
   if(epubOutput.images.length<1||!epubOutput.chapter.includes('class="edition-graphic"')||epubOutput.chapter.includes('pagina-original-')) {
     throw new Error('O EPUB não incorporou recortes gráficos isolados ou ainda está anexando páginas inteiras: '+JSON.stringify({images:epubOutput.images.length,hasGraphic:epubOutput.chapter.includes('class="edition-graphic"')}));
   }
@@ -391,8 +369,41 @@ try {
   if (!epubOutput.chapter.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>')) {
     throw new Error('O EPUB não aproveitou a separação geométrica entre parágrafos detectados pelo OCR.');
   }
-  if (!epubOutput.chapter.includes('<p>Texto corrigido manualmente deve ser mantido.</p>') || epubOutput.chapter.includes('Texto antigo do OCR.')) {
+  const hasThreeHeading=epubOutput.chapter.includes('<h2 class="edition-heading editorial-heading">Três</h2>');
+  const hasFolio=epubOutput.chapter.includes('<p class="editorial-folio">97</p>');
+  if(!hasThreeHeading||!hasFolio){
+    const titleAt=epubOutput.chapter.indexOf('Três'),folioAt=epubOutput.chapter.indexOf('97');
+    throw new Error('A página de uma coluna não preservou título/fólio automaticamente: '+JSON.stringify({
+      hasThreeHeading,hasFolio,
+      titleContext:titleAt>=0?epubOutput.chapter.slice(Math.max(0,titleAt-180),titleAt+260):'Três ausente',
+      folioContext:folioAt>=0?epubOutput.chapter.slice(Math.max(0,folioAt-160),folioAt+180):'97 ausente'
+    }));
+  }
+  if (epubOutput.chapter.includes('E.L.A.S.') || epubOutput.chapter.includes('TANA FRENCH') || epubOutput.chapter.includes('Captura 3')) throw new Error('O logotipo ou o marcador de captura foi exportado como texto corrido.');
+  const visualClassifications=await page.evaluate(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='geometria-paragrafos');
+    return page.visualRegions.map(region=>({id:region.id,source:region.source,kind:region.kind,mode:region.classificationMode}));
+  });
+  const logo=visualClassifications.find(region=>region.id==='header-logo'),title=visualClassifications.find(region=>region.id==='heading-tres-region'),folio=visualClassifications.find(region=>region.id==='folio-97-region');
+  if(logo?.kind!=='graphic'||logo?.mode!=='automatic'||title?.kind!=='heading'||title?.source!=='ocr-heading'||title?.mode!=='automatic'||folio?.kind!=='ignore'||folio?.source!=='ocr-folio'||folio?.mode!=='automatic')
+    throw new Error('O classificador automático não distinguiu logotipo, título e fólio: '+JSON.stringify(visualClassifications));
+  if (/<h1>/.test(epubOutput.chapters.at(-1))) throw new Error('Uma página sem capítulo explícito recebeu um cabeçalho artificial no EPUB.');
+  if (!epubOutput.chapter.includes('<p>Texto corrigido manualmente deve ser mantido.</p>') || !epubOutput.chapter.includes('<p>O compromisso está registrado.</p>') || epubOutput.chapter.includes('Texto antigo do OCR.')) {
     throw new Error('A exportação usou dados geométricos desatualizados e ignorou a transcrição editada.');
+  }
+  const editorialSequence = [
+    '<h2 class="edition-heading editorial-heading">CAPÍTULO 2</h2>',
+    '<p>Coluna esquerda primeiro parágrafo.</p>',
+    '<p>Coluna esquerda segundo parágrafo.</p>',
+    '<p class="editorial-caption">Legenda manual da coluna esquerda.</p>',
+    '<p>Coluna direita primeiro parágrafo.</p>',
+    '<p>Coluna direita segundo parágrafo.</p>',
+    '<p class="editorial-folio">42</p>'
+  ].map(fragment=>epubOutput.chapter.indexOf(fragment));
+  if(editorialSequence.some(index=>index<0)||editorialSequence.some((index,i)=>i>0&&index<=editorialSequence[i-1])) {
+    throw new Error('A reconstrução editorial não identificou título/fólio ou não preservou a leitura por coluna: '+JSON.stringify(editorialSequence));
   }
   await writeFile('/tmp/digitalizador-livros-generated.epub', Buffer.from(epubOutput.epubBase64, 'base64'));
   console.log('PASS: EPUB gerado preserva XHTML, idioma, capítulos e texto contínuo; arquivo salvo para EPUBCheck.');
@@ -408,6 +419,8 @@ try {
   await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
   const pdfHtml = await pdfPopup.content();
   if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
+  const finalPdfSection=pdfPopup.locator('section.chapter').last();
+  if (await finalPdfSection.locator('h1').count()!==0 || !(await finalPdfSection.textContent()).includes('Três') || (await finalPdfSection.textContent()).includes('E.L.A.S.') || (await finalPdfSection.textContent()).includes('Captura 3')) throw new Error('O PDF inventou título de capítulo ou manteve o logotipo/marcador de captura na página editorial.');
   if(!pdfHtml.includes('class="edition-graphic"')||!pdfHtml.includes('data:image/png;base64,')||pdfHtml.includes('scan-page')) {
     throw new Error('O PDF não posicionou os recortes gráficos no fluxo de texto ou incluiu uma página-fotografia inteira.');
   }
@@ -442,8 +455,10 @@ try {
   const backupPath = '/tmp/digitalizador-livros-backup.json';
   await backupDownload.saveAs(backupPath);
   const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
-  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 6 ||
-      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
+  const backupEditorialPage=backupPayload.project.pages.find(item=>item.id==='duas-colunas');
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 8 ||
+      !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:')) ||
+      !(backupEditorialPage?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key==='block:manual-caption')) {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
   await page.locator('#restoreInput').setInputFiles(backupPath);
@@ -472,10 +487,11 @@ try {
         (item.imageBuffer instanceof ArrayBuffer && item.imageBuffer.byteLength > 0) ||
         (item.imageBlob instanceof Blob && item.imageBlob.size > 0)
       ),
-      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || ''))
+      hasRecognizedText: project?.pages.some(item => /METAMORFOSE/i.test(item.text || '')),
+      hasEditorialRole: (project?.pages.find(item=>item.id==='duas-colunas')?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key==='block:manual-caption')
     };
   });
-  if (restoredProject.pageCount !== 6 || !restoredProject.hasImage || !restoredProject.hasRecognizedText) {
+  if (restoredProject.pageCount !== 8 || !restoredProject.hasImage || !restoredProject.hasRecognizedText || !restoredProject.hasEditorialRole) {
     throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
@@ -553,7 +569,7 @@ try {
       pages:(project?.pages||[]).map(item=>({filename:item.filename,sourcePdfPage:item.sourcePdfPage,imageBytes:item.imageBuffer?.byteLength||item.imageBlob?.size||0}))
     };
   });
-  if(importedPdfPage.pageCount!==7||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
+  if(importedPdfPage.pageCount!==9||importedPdfPage.sourcePdfPage!==1||importedPdfPage.imageBytes<100) {
     throw new Error('A importação PDF não persistiu a imagem rasterizada. Estado do IndexedDB após o toast de sucesso: '+JSON.stringify(importedPdfPage));
   }
   console.log('PASS: PDF.js 6.5.438 abriu PDF de teste, detectou uma página e a rasterizou para IndexedDB com isEvalSupported:false.');
