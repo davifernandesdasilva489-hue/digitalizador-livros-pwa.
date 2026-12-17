@@ -1319,8 +1319,13 @@ $('visualRegionList').addEventListener('click',event=>{
     // Resíduos estreitos e de área muito pequena não devem virar ilustrações isoladas.
     // O limite de área evita descartar desenhos finos, mas visualmente relevantes.
     const lineLike=Math.min(widthRatio,heightRatio)<.022&&Math.max(widthRatio,heightRatio)>.14&&areaRatio<.01;
-    const edgeCrop=(b.x0<width*.012||b.y0<height*.012||b.x1>width*.988||b.y1>height*.988)&&areaRatio<.018;
-    return tiny||lineLike||edgeCrop;
+    const touchesPageEdge=b.x0<width*.012||b.y0<height*.012||b.x1>width*.988||b.y1>height*.988;
+    const edgeCrop=touchesPageEdge&&areaRatio<.018;
+    // Faixas longas junto à borda são resíduos de lombada/captura, não ilustrações.
+    // A regra é proporcional ao tamanho da página e deixa intactas as decisões manuais.
+    const minorRatio=Math.min(widthRatio,heightRatio),aspectRatio=Math.max(widthRatio,heightRatio)/Math.max(.0001,minorRatio);
+    const edgeScanStrip=touchesPageEdge&&minorRatio<.08&&aspectRatio>=8;
+    return tiny||lineLike||edgeCrop||edgeScanStrip;
   }
   function isVisualRegionDuplicatingText(page,region,textBlocks){
     if(region?.source==='ocr-header'||region?.source==='ocr-heading')return false;
