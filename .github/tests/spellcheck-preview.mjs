@@ -478,7 +478,7 @@ try {
   const backupPath = '/tmp/digitalizador-livros-backup.json';
   await backupDownload.saveAs(backupPath);
   const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
-  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 6 ||
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 7 ||
       !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:'))) {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
