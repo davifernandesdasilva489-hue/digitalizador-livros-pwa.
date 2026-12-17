@@ -592,7 +592,7 @@
       if(layer==='visuals'){rect.dataset.regionId=item.id;rect.classList.add('visual-region-outline');}
       overlay.appendChild(rect);
       if(layer==='visuals'&&state.visualEditMode==='edit'&&state.visualEditRegionId===item.id){
-        [['nw',b.x0,b.y0],['ne',b.x1,b.y0],['sw',b.x0,b.y1],['se',b.x1,b.y1]].forEach(([corner,x,y])=>{const handle=document.createElementNS(ns,'circle');handle.setAttribute('cx',x);handle.setAttribute('cy',y);handle.setAttribute('r',Math.max(12,width*.008));handle.setAttribute('fill','#fff');handle.setAttribute('stroke','#ff9b70');handle.setAttribute('stroke-width','4');handle.dataset.regionHandle=corner;handle.dataset.regionId=item.id;overlay.appendChild(handle);});
+        [['nw',b.x0,b.y0],['ne',b.x1,b.y0],['sw',b.x0,b.y1],['se',b.x1,b.y1]].forEach(([corner,x,y])=>{const handle=document.createElementNS(ns,'circle');handle.setAttribute('cx',x);handle.setAttribute('cy',y);handle.setAttribute('r',Math.max(24,width*.06));handle.setAttribute('fill','#fff');handle.setAttribute('stroke','#ff9b70');handle.setAttribute('stroke-width','4');handle.dataset.regionHandle=corner;handle.dataset.regionId=item.id;overlay.appendChild(handle);});
       }
     });
     if(hasLayout)$('layoutSummary').textContent=layer==='visuals'?items.length+' região(ões) candidatas. Revise as sugestões antes de exportar.':layout.blocks.length+' região(ões), '+layout.paragraphs.length+' parágrafo(s) e '+layout.lines.length+' linha(s) retornados pelo OCR.';
@@ -636,7 +636,7 @@
       if(!state.visualDraft)return;const page=selectedPage(),draft=state.visualDraft;
       if(state.visualEditMode==='draw'){
         const x0=Math.min(draft.x0,draft.x1),y0=Math.min(draft.y0,draft.y1),x1=Math.max(draft.x0,draft.x1),y1=Math.max(draft.y0,draft.y1);
-        if(x1-x0>=12&&y1-y0>=12){page.visualRegions=page.visualRegions||[];page.visualRegions.push({id:'manual-'+Date.now(),source:'manual',kind:'review',bbox:{x0,y0,x1,y1},text:'',label:'Recorte manual — revisar'});}
+        const view=$('pageLayoutOverlay').viewBox.baseVal,minWidth=Math.max(24,view.width*.015),minHeight=Math.max(24,view.height*.015);if(x1-x0>=minWidth&&y1-y0>=minHeight){page.visualRegions=page.visualRegions||[];page.visualRegions.push({id:'manual-'+Date.now(),source:'manual',kind:'review',bbox:{x0,y0,x1,y1},text:'',label:'Recorte manual — revisar'});}
       }
       await finishVisualRegionEdit(page);event.preventDefault();
     });
