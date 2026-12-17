@@ -314,8 +314,11 @@
     const button=event.target.closest('button[data-visual-action]');if(!button)return;
     const page=selectedPage(),id=button.dataset.regionId,region=(page?.visualRegions||[]).find(item=>item.id===id);if(!page||!region)return;
     if(button.dataset.visualAction==='zoom'){
-      const url=state.visualPreviewUrls.get(visualPreviewKey(page,region));if(!url)return;
-      $('visualCropZoomImage').src=url;$('visualCropZoomDialog').showModal();
+      const preview=state.visualPreviewUrls.get(visualPreviewKey(page,region));if(!preview)return;
+      const b=preview.bbox,scale=Math.min(680/(b.x1-b.x0),560/(b.y1-b.y0)),zoom=$('visualCropZoomImage');
+      zoom.style.width=Math.max(1,(b.x1-b.x0)*scale)+'px';zoom.style.height=Math.max(1,(b.y1-b.y0)*scale)+'px';
+      zoom.style.backgroundImage='url("'+preview.url+'")';zoom.style.backgroundSize=(preview.imageWidth*scale)+'px '+(preview.imageHeight*scale)+'px';zoom.style.backgroundPosition=(-b.x0*scale)+'px '+(-b.y0*scale)+'px';
+      $('visualCropZoomDialog').showModal();
     }else if(button.dataset.visualAction==='edit'){
       state.visualEditMode='edit';state.visualEditRegionId=id;renderPageLayout(page);showToast('Arraste o retângulo para mover ou os quatro pontos para ajustar as bordas. Toque em “Concluir ajuste” quando terminar.');
       $('finishVisualRegionButton').classList.remove('hidden');$('finishVisualRegionButton').textContent='Concluir ajuste';
@@ -787,7 +790,7 @@
     }finally{if(bitmap)bitmap.close();}
   }
 
-  function clearVisualPreviewUrls(){state.visualPreviewUrls.forEach(url=>URL.revokeObjectURL(url));state.visualPreviewUrls.clear();}
+  function clearVisualPreviewUrls(){state.visualPreviewUrls.clear();}
   function visualPreviewKey(page,region){return page.id+'::'+region.id;}
   function addVisualActionButton(container,label,action,regionId,secondary=false){
     const button=document.createElement('button');button.type='button';button.className='button '+(secondary?'button-outline':'button-secondary')+' button-small';button.textContent=label;button.dataset.visualAction=action;if(regionId)button.dataset.regionId=regionId;container.appendChild(button);return button;
@@ -830,10 +833,12 @@
       addVisualActionButton(actions,'Remover','remove',region.id,true);
       const controls=document.createElement('div');controls.className='visual-region-controls';controls.append(select,actions);
       row.append(preview,copy,controls);list.appendChild(row);
-      cropVisualRegionBlob(page,region).then(blob=>{
-        if(!image.isConnected)return;
-        const url=URL.createObjectURL(blob);state.visualPreviewUrls.set(visualPreviewKey(page,region),url);image.src=url;placeholder.remove();
-      }).catch(error=>{placeholder.textContent='Prévia indisponível: '+String(error?.message||error).slice(0,100);});
+      const source=$('pagePreview'),url=source.dataset.objectUrl||source.src,iw=source.naturalWidth,ih=source.naturalHeight,b=region.bbox,cw=b.x1-b.x0,ch=b.y1-b.y0;
+      if(url&&iw&&ih&&cw>0&&ch>0){
+        const scale=Math.min(100/cw,82/ch),drawWidth=iw*scale,drawHeight=ih*scale;
+        image.src=url;image.style.position='absolute';image.style.maxWidth='none';image.style.maxHeight='none';image.style.width=drawWidth+'px';image.style.height=drawHeight+'px';image.style.left=(-b.x0*scale)+'px';image.style.top=(-b.y0*scale)+'px';image.style.objectFit='fill';
+        state.visualPreviewUrls.set(visualPreviewKey(page,region),{url,imageWidth:iw,imageHeight:ih,bbox:{...b},scale});placeholder.remove();
+      }else placeholder.textContent='Prévia indisponível: imagem original não carregada.';
     });
     renderPageLayout(page);
   }
