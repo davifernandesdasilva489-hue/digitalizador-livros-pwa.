@@ -794,7 +794,8 @@ $('visualRegionList').addEventListener('click',event=>{
       const x0=Math.max(box.x0,b.x0),y0=Math.max(box.y0,b.y0),x1=Math.min(box.x1,b.x1),y1=Math.min(box.y1,b.y1);
       if(x1<=x0||y1<=y0)return;
       const overlap=(x1-x0)*(y1-y0),areaB=Math.max(1,(b.x1-b.x0)*(b.y1-b.y0));
-      if(overlap/Math.min(areaA,areaB)>=.22)matches.push({text,bbox:b,score:overlap/Math.min(areaA,areaB)});
+      // Uma área gráfica pode conter apenas parte da caixa de uma linha OCR; ainda assim, não deve duplicar esse texto como imagem.
+      if(overlap/Math.min(areaA,areaB)>=.10)matches.push({text,bbox:b,score:overlap/Math.min(areaA,areaB)});
     });
     const unique=new Map();
     matches.sort((a,b)=>b.score-a.score).forEach(item=>{
@@ -1314,7 +1315,9 @@ $('visualRegionList').addEventListener('click',event=>{
     const bw=Math.max(0,b.x1-b.x0),bh=Math.max(0,b.y1-b.y0),areaRatio=(bw*bh)/(width*height);
     const widthRatio=bw/width,heightRatio=bh/height;
     const tiny=areaRatio<.004&&widthRatio<.12&&heightRatio<.14;
-    const lineLike=Math.min(widthRatio,heightRatio)<.012&&Math.max(widthRatio,heightRatio)>.14;
+    // Resíduos estreitos e de área muito pequena não devem virar ilustrações isoladas.
+    // O limite de área evita descartar desenhos finos, mas visualmente relevantes.
+    const lineLike=Math.min(widthRatio,heightRatio)<.022&&Math.max(widthRatio,heightRatio)>.14&&areaRatio<.01;
     const edgeCrop=(b.x0<width*.012||b.y0<height*.012||b.x1>width*.988||b.y1>height*.988)&&areaRatio<.018;
     return tiny||lineLike||edgeCrop;
   }
