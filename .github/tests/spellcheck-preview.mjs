@@ -244,6 +244,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.src.startsWith('blob:'));
   if(!(await page.locator('#visualRegionList img').first().getAttribute('src'))?.startsWith('blob:'))throw new Error('A miniatura real do recorte não foi criada.');
   await regionSelect.selectOption('graphic');
+  await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.src.startsWith('blob:'));
   await page.locator('#visualRegionList button[data-visual-action="zoom"]').first().click();
   await page.locator('#visualCropZoomDialog').waitFor({state:'visible'});
   await page.locator('#closeVisualCropZoom').click();
