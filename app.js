@@ -1243,9 +1243,9 @@ $('visualRegionList').addEventListener('click',event=>{
     if(block?.role==='running-header')return true;
     if(['heading','caption','scene-divider'].includes(block?.role))return false;
     const text=String(block?.text||'').trim();
-    if(!text||text.length>18||!/[\\p{Lu}]/u.test(text)||text!==text.toLocaleUpperCase('pt-BR'))return false;
+    if(!text||text.length>18||!/[\p{Lu}]/u.test(text)||text!==text.toLocaleUpperCase('pt-BR'))return false;
     const previous=String(blocks[index-1]?.text||'').trim(),next=String(blocks[index+1]?.text||'').trim();
-    if(/^\\d{1,4}$/u.test(previous)||/^\\d{1,4}$/u.test(next))return true;
+    if(/^\d{1,4}$/u.test(previous)||/^\d{1,4}$/u.test(next))return true;
     const b=block?.bbox,layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0;
     if(b&&width&&height&&(b.y0/height<.09||b.y0/height>.9))return true;
     return false;
@@ -1256,11 +1256,11 @@ $('visualRegionList').addEventListener('click',event=>{
     const commonShortWords=new Set(['a','e','o','as','os','um','uma','de','do','da','dos','das','em','na','no','nas','nos','eu','me','te','se','ao','aos','ou','ah','oi','sim','não','que']);
     for(let i=0;i<source.length;i++){
       const text=source[i];
-      if(/^[\\p{L}]$/u.test(text)&&!/[.!?…“”"'‘’]/u.test(text)){
+      if(/^[\p{L}]$/u.test(text)&&!/[.!?…“”"'‘’]/u.test(text)){
         const letter=text.toLocaleLowerCase('pt-BR'),previous=output[output.length-1]||'',next=source[i+1]||'';
         if(previous&&previous.trim().slice(-1).toLocaleLowerCase('pt-BR')===letter)continue;
-        if(next&&/^\\p{Ll}/u.test(next)){
-          const firstWord=(next.match(/^\\p{Ll}+/u)||[''])[0];
+        if(next&&/^\p{Ll}/u.test(next)){
+          const firstWord=(next.match(/^\p{Ll}+/u)||[''])[0];
           const prefix=letter==='a'&&firstWord.endsWith('s')?'As':text;
           source[i+1]=prefix+' '+next;
           continue;
@@ -1268,8 +1268,8 @@ $('visualRegionList').addEventListener('click',event=>{
         if(!next||i===source.length-1)continue;
       }
       if(text.length<=12&&!/[.!?…,:;“”"'‘’()]/u.test(text)){
-        const tokens=text.match(/[\\p{L}]+/gu)||[];
-        if(tokens.length===2&&tokens[0].length<=2&&/^\\p{Lu}\\p{Ll}+$/u.test(tokens[1])){
+        const tokens=text.match(/[\p{L}]+/gu)||[];
+        if(tokens.length===2&&tokens[0].length<=2&&/^\p{Lu}\p{Ll}+$/u.test(tokens[1])){
           const first=tokens[0].toLocaleLowerCase('pt-BR'),dictionary=state.spellDictionary;
           const unknown=!commonShortWords.has(first)&&(!dictionary?.loaded||!dictionary.check(first));
           if(unknown)continue;
