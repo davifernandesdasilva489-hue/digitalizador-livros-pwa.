@@ -1414,7 +1414,17 @@ $('visualRegionList').addEventListener('click',event=>{
       return !suppressors.some(region=>{
         if(block.bbox&&boxOverlapRatio(block.bbox,region.bbox)>.45)return true;
         const blockText=comparableParagraphText(block.text),regionText=comparableParagraphText(region.text||'');
-        return !!(blockText&&regionText&&blockText===regionText);
+        if(blockText&&regionText&&blockText===regionText)return true;
+        // Geometry can be unavailable on the transcript block when OCR paragraphs
+        // were merged/split differently. Match the underlying OCR paragraph/line
+        // inside the accepted header/title region so the logo is not leaked as body text.
+        if(blockText&&visualRegionSuppressesText(region)){
+          const ocrItems=[...(page.ocrLayout?.paragraphs||[]),...(page.ocrLayout?.lines||[])];
+          return ocrItems.some(item=>item?.bbox
+            &&boxOverlapRatio(item.bbox,region.bbox)>.72
+            &&comparableParagraphText(item.text)===blockText);
+        }
+        return false;
       });
     });
     return orderEditorialBlocks(filtered,page);
