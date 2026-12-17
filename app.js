@@ -751,24 +751,48 @@ $('visualRegionList').addEventListener('click',event=>{
       ||(region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
       ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt);
   }
-  function normalizeLegacyVisualReview(page){
+  function autoClassifyVisualSuggestions(page){
     let changed=false;
     (page.visualRegions||[]).forEach(region=>{
-      if((region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
-        ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt)){
-        region.kind='review';region.reviewedAt=null;changed=true;
+      let kind=null;
+      if(region.kind==='review'){
+        if(region.source==='contrast-region')kind=region.suggestedKind==='graphic'?'graphic':'ignore';
+        else if(region.source==='ocr-heading')kind='heading';
+        else if(region.source==='ocr-header')kind='ignore';
+        else if(['graphic','heading','text','ignore'].includes(region.suggestedKind))kind=region.suggestedKind;
+      }else if((region.source==='contrast-region'&&region.kind==='graphic'&&!region.reviewedAt)
+        ||(region.source==='ocr-heading'&&region.kind==='heading'&&!region.reviewedAt)
+        ||(region.source==='ocr-header'&&region.kind==='ignore'&&!region.reviewedAt)){
+        kind=region.kind;
+      }
+      if(kind){
+        region.kind=kind;
+        region.reviewedAt=Date.now();
+        region.classificationMode='automatic';
+        if(!region.autoClassifiedAt)region.autoClassifiedAt=region.reviewedAt;
+        if(region.label&&!/classificado automaticamente/i.test(region.label))region.label+=' — classificado automaticamente';
+        changed=true;
       }
     });
-    if(changed)saveProject().catch(error=>console.warn('Não foi possível salvar a revisão pendente:',error));
+    return changed;
+  }
+  function normalizeLegacyVisualReview(page){
+    if(autoClassifyVisualSuggestions(page))
+      saveProject().catch(error=>console.warn('Não foi possível salvar as classificações automáticas:',error));
+  }
+  function autoClassifyProjectVisuals(project){
+    let changed=0;
+    (project?.pages||[]).forEach(page=>{if(autoClassifyVisualSuggestions(page))changed++;});
+    return changed;
   }
   async function renderVisualRegionPanel(page){
     const panel=$('visualRegionPanel'),list=$('visualRegionList'),summary=$('visualRegionSummary'),button=$('detectVisualRegionsButton');
     if(!page||!page.imageBlob){panel.classList.add('hidden');return;}
     panel.classList.remove('hidden');list.replaceChildren();button.disabled=!!state.busy;
     normalizeLegacyVisualReview(page);
-    const regions=page.visualRegions||[],approved=regions.filter(r=>['graphic','heading','text','ignore'].includes(r.kind)&&!visualRegionNeedsReview(r)).length,review=regions.filter(visualRegionNeedsReview).length;
+    const regions=page.visualRegions||[],approved=regions.filter(r=>['graphic','heading','text','ignore'].includes(r.kind)&&!visualRegionNeedsReview(r)).length,automatic=regions.filter(r=>r.classificationMode==='automatic').length,review=regions.filter(visualRegionNeedsReview).length;
     summary.textContent=page.visualRegionAnalyzedAt
-      ?regions.length+' região(ões) sugeridas · '+approved+' decisão(ões) registradas · '+review+' aguardando revisão.'
+      ?regions.length+' região(ões) detectadas · '+automatic+' classificadas automaticamente · '+approved+' decisões registradas · '+review+' aguardando revisão manual.'
       :'A segmentação ainda não foi executada nesta página. Execute o OCR e detecte os elementos visuais.';
     if(page.visualRegionError){const error=document.createElement('p');error.className='micro-note';error.textContent='A análise visual não terminou: '+page.visualRegionError;list.appendChild(error);}
     const addButton=document.createElement('button');addButton.type='button';addButton.className='button button-secondary button-small visual-region-add';addButton.dataset.addVisualRegion='true';addButton.textContent='＋ Adicionar região que faltou';list.appendChild(addButton);
@@ -1285,6 +1309,8 @@ $('visualRegionList').addEventListener('click',event=>{
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de exportar.');
     try{await ensureJSZip();}catch(error){return showMessage('Biblioteca EPUB indisponível',error.message||String(error));}
     const pages=pageOrder(project);
+    const autoClassifiedPages=autoClassifyProjectVisuals(project);
+    if(autoClassifiedPages)await saveProject();
     const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
     const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
@@ -1342,7 +1368,7 @@ $('visualRegionList').addEventListener('click',event=>{
   async function exportPdf() {
     const project=state.activeProject;
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
-    const pages=pageOrder(project),reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
+    const pages=pageOrder(project);const autoClassifiedPages=autoClassifyProjectVisuals(project);if(autoClassifiedPages)await saveProject();const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
     const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Confira os recortes e classifique cada região antes de preparar o PDF.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
