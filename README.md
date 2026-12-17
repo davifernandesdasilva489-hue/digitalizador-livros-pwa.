@@ -1,4 +1,4 @@
-# Digitalizador de Livros — beta 0.4.15
+# Digitalizador de Livros — beta 0.4.16
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
@@ -35,7 +35,7 @@ O GitHub Pages pode hospedar arquivos estáticos (HTML, CSS e JavaScript). Em co
 
 Documentação oficial: https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
 
-## Reconstrução da estrutura editorial — versão 0.4.15
+## Reconstrução da estrutura editorial — versão 0.4.16
 
 - A análise geométrica pode sugerir a função de blocos de texto: título/subtítulo, legenda, cabeçalho, número impresso ou separador de cena.
 - As sugestões aparecem em um painel por bloco e podem ser corrigidas manualmente. A classificação é armazenada como metadado do projeto; não reescreve nem elimina a transcrição.
