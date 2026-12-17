@@ -578,7 +578,8 @@ try {
   const pdfForbidden = ['Captura ${page.order}', 'class="folio"', 'source-page'];
   if (epubForbidden.some(fragment => epubSource.includes(fragment))) throw new Error('EPUB ainda insere rótulos de captura/fólio automaticamente.');
   if (pdfForbidden.some(fragment => pdfSource.includes(fragment))) throw new Error('PDF ainda insere rótulos ou quebras artificiais entre fotos.');
-  if (!epubSource.includes('pageExportBlocks(page)') || !pdfSource.includes('pageExportBlocks(page)') || !epubSource.includes('cropVisualRegionBlob(page,block.region)') || !pdfSource.includes('cropVisualRegionBlob(page,block.region)')) throw new Error('Exportação não está reconstruindo o texto com os recortes gráficos aprovados.');
+  const folioSafeExport=/pageExportBlocks\\(page,\\s*\\{\\s*excludePrintedFolios:true\\s*\\}\\)/;
+  if (!folioSafeExport.test(epubSource) || !folioSafeExport.test(pdfSource) || !epubSource.includes('cropVisualRegionBlob(page,block.region)') || !pdfSource.includes('cropVisualRegionBlob(page,block.region)')) throw new Error('EPUB/PDF não estão reconstruindo o texto e os recortes gráficos com remoção dos fólios impressos.');
   if (!appSource.includes('navigator.storage.persist') || !appSource.includes('warnIfStorageNearLimit') || !appSource.includes('reloadAppButton')) throw new Error('A proteção de armazenamento ou o aviso de atualização não está habilitado.');
   if (!appSource.includes('async function detectPageVisualRegions') || !appSource.includes('async function cropVisualRegionBlob') || !appSource.includes('function pageExportBlocks')) {
     throw new Error('O detector de regiões visuais, o recortador ou o reconstrutor editorial não está disponível.');
