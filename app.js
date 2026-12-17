@@ -829,14 +829,14 @@ $('visualRegionList').addEventListener('click',event=>{
       const y=Number(box.y0)/height,regionWidth=(Number(box.x1)-Number(box.x0))/width;
       const matches=visualRegionOcrMatches(page,region),recognized=matches.map(item=>item.text).join(' ').trim();
       let nextSource=region.source,nextKind='graphic',nextLabel='Imagem incorporada automaticamente';
-      if(isVisualScanArtifactRegion(page,region)){
+      if(isPrintedFolioRegion(page,region)){
+        nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
+        if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
+      }else if(isVisualScanArtifactRegion(page,region)){
         nextSource='scan-artifact';nextKind='ignore';nextLabel='Artefato de digitalização removido automaticamente';
       }else if(isRedundantTextGraphicRegion(page,region)){
         nextSource='ocr-text';nextKind='ignore';nextLabel='Recorte de texto já preservado na transcrição';
         if(matches.length)region.text=recognized;
-      }else if(isPrintedFolioRegion(page,region)){
-        nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
-        if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
       }else if(region.source==='ocr-header'||(recognized&&y<.16)){
         nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
         if(recognized)region.text=recognized;
@@ -1093,7 +1093,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(centered&&/^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)) {
       return {role:'scene-divider',reason:'Símbolo isolado e centralizado.'};
     }
-    if(/^\d{1,4}$/u.test(text)) {
+    if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.72&&centered&&boxWidth<=width*.16) {
       return {role:'folio',reason:'Número isolado de paginação impressa.'};
     }
     const footerToken=text.replace(/^[“\"'‘’]+|[“\"'‘’]+$/gu,'').trim().toLocaleLowerCase('pt-BR');
@@ -1269,6 +1269,11 @@ $('visualRegionList').addEventListener('click',event=>{
     const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
     const unquoted=raw.replace(/^[“"'‘’]+|[”"'‘’]+$/gu,'').trim();
     if(/^[A-ZÀ-Ú]$/u.test(unquoted)&&(block?.index===0||block?.isLast))return true;
+    const numeric= /^\d{1,4}$/u.test(raw);
+    if(numeric&&b&&width&&height){
+      const center=(b.x0+b.x1)/2;
+      if(b.y0/height>=.68&&Math.abs(center-width/2)<=width*.2&&(b.x1-b.x0)/width<=.18)return true;
+    }
     if(shortFooterArtifactToken(raw)){
       if(b&&width&&height){
         const center=(b.x0+b.x1)/2;
@@ -1296,7 +1301,11 @@ $('visualRegionList').addEventListener('click',event=>{
     const bodyBlocks=options.excludePrintedFolios?blocks.filter(block=>!isPrintedFolioTextBlock(block,page)):blocks.slice();
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
-      if(isVisualScanArtifactRegion(page,region)){
+      if(isPrintedFolioRegion(page,region)){
+        region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
+        region.reviewedAt=region.reviewedAt||Date.now();
+        region.label='Numeração impressa removida automaticamente';
+      }else if(isVisualScanArtifactRegion(page,region)){
         region.source='scan-artifact';region.kind='ignore';region.classificationMode='automatic';
         region.reviewedAt=region.reviewedAt||Date.now();
         region.label='Artefato de digitalização removido automaticamente';
@@ -1304,10 +1313,6 @@ $('visualRegionList').addEventListener('click',event=>{
         region.source='ocr-text';region.kind='ignore';region.classificationMode='automatic';
         region.reviewedAt=region.reviewedAt||Date.now();
         region.label='Recorte de texto já preservado na transcrição';
-      }else if(isPrintedFolioRegion(page,region)){
-        region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
-        region.reviewedAt=region.reviewedAt||Date.now();
-        region.label='Numeração impressa removida automaticamente';
       }else if(region.kind==='graphic')bodyBlocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
       else if(region.kind==='heading'&&region.text)bodyBlocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
