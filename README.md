@@ -1,4 +1,16 @@
-# Digitalizador de Livros — beta 0.4.13
+# Digitalizador de Livros — beta 0.4.14
+
+## Revisão manual de elementos visuais — versão 0.4.14
+
+- Candidatos gráficos encontrados automaticamente começam em estado de revisão; nenhum recorte novo é exportado sem aprovação explícita.
+- Cada candidato apresenta miniatura real gerada a partir da fotografia original e pode ser ampliado para conferência.
+- É possível mover e redimensionar os quatro cantos de um recorte diretamente sobre a fotografia.
+- É possível desenhar um recorte manual, dividir um candidato em dois e remover regiões incorretas.
+- As alterações de geometria e classificação são salvas no projeto e incluídas no backup.
+- O painel permite aprovar como imagem, formatar como título, manter como texto, deixar pendente ou ignorar.
+- A imagem original e a transcrição permanecem intactas; a revisão humana continua necessária.
+
+
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
