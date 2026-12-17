@@ -839,7 +839,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(selectedPage()?.id!==page.id){if(bitmap)bitmap.close();return;}
     regions.forEach((region,index)=>{
       const row=document.createElement('div');row.className='visual-region-item';row.dataset.regionId=region.id;
-      const previewButton=document.createElement('button');previewButton.type='button';previewButton.className='visual-region-preview';previewButton.dataset.regionEdit=region.id;previewButton.title='Ampliar e ajustar os limites deste recorte';
+      const previewButton=document.createElement('div');previewButton.className='visual-region-preview';previewButton.setAttribute('role','img');previewButton.setAttribute('aria-label','Prévia do elemento classificado automaticamente '+(index+1));
       const thumb=document.createElement('canvas');thumb.width=168;thumb.height=112;thumb.className='visual-region-thumb';thumb.setAttribute('aria-label','Prévia ampliável do recorte '+(index+1));
       const thumbCtx=thumb.getContext('2d');thumbCtx.fillStyle='#172238';thumbCtx.fillRect(0,0,thumb.width,thumb.height);
       if(bitmap&&region.bbox){
