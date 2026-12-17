@@ -1376,6 +1376,28 @@ $('visualRegionList').addEventListener('click',event=>{
     return orderEditorialBlocks(filtered,page);
   }
 
+  function mergeEditorialPageBlocks(pages){
+    const output=[];
+    (pages||[]).forEach(page=>{
+      const blocks=pageExportBlocks(page,{excludePrintedFolios:true});
+      blocks.forEach(block=>{block.page=page;});
+      if(output.length&&blocks.length){
+        const previous=output[output.length-1],next=blocks[0];
+        if(previous.type==='text'&&next.type==='text'&&previous.role==='body'&&next.role==='body'){
+          const left=String(previous.text||'').trimEnd(),right=String(next.text||'').trimStart();
+          const sentenceFinished=/[.!?…]["'”’)\]]*$/u.test(left);
+          const beginsLower=/^\p{Ll}/u.test(right);
+          if(!sentenceFinished&&beginsLower&&left&&right){
+            previous.text=left+' '+right;
+            blocks.shift();
+          }
+        }
+      }
+      output.push(...blocks);
+    });
+    return output;
+  }
+
   async function cropVisualRegionBlob(page,region){
     if(!page||!page.imageBlob||!region||!region.bbox)throw new Error('A região selecionada não tem imagem ou coordenadas válidas.');
     const bitmap=await createImageBitmap(page.imageBlob);
@@ -1588,23 +1610,21 @@ $('visualRegionList').addEventListener('click',event=>{
       const built=buildBookHtml(project);
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
-        for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
-          for(let b=0;b<blocks.length;b++){
-            const block=blocks[b];
-            if(block.type==='text'){
-              contentParts.push(renderEditorialTextBlock(block,esc));
-            }else if(block.type==='heading'){
-              contentParts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
-            }else if(block.type==='graphic'){
-              const imageBlob=await cropVisualRegionBlob(page,block.region);
-              const name='elemento-'+String(++imageIndex).padStart(4,'0')+'.png';
-              const href='images/'+name,idImage='editionGraphic'+imageIndex;
-              images.file(name,imageBlob);
-              manifest.push('<item id="'+idImage+'" href="'+href+'" media-type="image/png"/>');
-              const alt=esc(block.region.label||'Elemento gráfico da edição');
-              contentParts.push('<figure class="edition-graphic"><img src="'+href+'" alt="'+alt+'"/></figure>');
-            }
+        const blocks=mergeEditorialPageBlocks(group.pages);
+        for(let b=0;b<blocks.length;b++){
+          const block=blocks[b];
+          if(block.type==='text'){
+            contentParts.push(renderEditorialTextBlock(block,esc));
+          }else if(block.type==='heading'){
+            contentParts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
+          }else if(block.type==='graphic'){
+            const imageBlob=await cropVisualRegionBlob(block.page,block.region);
+            const name='elemento-'+String(++imageIndex).padStart(4,'0')+'.png';
+            const href='images/'+name,idImage='editionGraphic'+imageIndex;
+            images.file(name,imageBlob);
+            manifest.push('<item id="'+idImage+'" href="'+href+'" media-type="image/png"/>');
+            const alt=esc(block.region.label||'Elemento gráfico da edição');
+            contentParts.push('<figure class="edition-graphic"><img src="'+href+'" alt="'+alt+'"/></figure>');
           }
         }
         const chapterHeading=group.title?'<h1>'+esc(group.title)+'</h1>':'';
@@ -1639,17 +1659,14 @@ $('visualRegionList').addEventListener('click',event=>{
       const built=buildBookHtml(project),esc=escapeHtml,chapters=[];
       let graphicCount=0;
       for(let g=0;g<built.groups.length;g++){
-        const group=built.groups[g],parts=[];
-        for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
-          for(let b=0;b<blocks.length;b++){
-            const block=blocks[b];
-            if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));
-            else if(block.type==='heading')parts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
-            else if(block.type==='graphic'){
-              const crop=await cropVisualRegionBlob(page,block.region),dataUrl=await blobToDataUrl(crop);
-              parts.push('<figure class="edition-graphic"><img src="'+dataUrl+'" alt="'+esc(block.region.label||'Elemento gráfico da edição')+'"/></figure>');graphicCount++;
-            }
+        const group=built.groups[g],parts=[],blocks=mergeEditorialPageBlocks(group.pages);
+        for(let b=0;b<blocks.length;b++){
+          const block=blocks[b];
+          if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));
+          else if(block.type==='heading')parts.push('<h2 class="edition-heading editorial-heading">'+esc(block.text)+'</h2>');
+          else if(block.type==='graphic'){
+            const crop=await cropVisualRegionBlob(block.page,block.region),dataUrl=await blobToDataUrl(crop);
+            parts.push('<figure class="edition-graphic"><img src="'+dataUrl+'" alt="'+esc(block.region.label||'Elemento gráfico da edição')+'"/></figure>');graphicCount++;
           }
         }
         const chapterHeading=group.title?'<h1>'+esc(group.title)+'</h1>':'';
