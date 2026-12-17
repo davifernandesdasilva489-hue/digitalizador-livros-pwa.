@@ -1010,12 +1010,13 @@ $('visualRegionList').addEventListener('click',event=>{
     const body=blocks.filter(block=>block.type==='text'&&block.role==='body'&&block.bbox);
     if(body.length<4)return fallback;
     const centers=body.map(block=>(block.bbox.x0+block.bbox.x1)/2).sort((a,b)=>a-b);
-    let largestGap=0,split=0;
+    let largestGap=0,secondGap=0,split=0;
     for(let i=1;i<centers.length;i++){
       const gap=centers[i]-centers[i-1];
-      if(gap>largestGap){largestGap=gap;split=(centers[i]+centers[i-1])/2;}
+      if(gap>largestGap){secondGap=largestGap;largestGap=gap;split=(centers[i]+centers[i-1])/2;}
+      else if(gap>secondGap)secondGap=gap;
     }
-    if(largestGap<width*.18)return fallback;
+    if(largestGap<width*.18||secondGap>width*.12)return fallback;
     const left=body.filter(block=>(block.bbox.x0+block.bbox.x1)/2<split);
     const right=body.filter(block=>(block.bbox.x0+block.bbox.x1)/2>=split);
     if(left.length<2||right.length<2)return fallback;
