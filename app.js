@@ -832,6 +832,11 @@ $('visualRegionList').addEventListener('click',event=>{
       if(isPrintedFolioRegion(page,region)){
         nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
         if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
+      }else if(isVisualScanArtifactRegion(page,region)){
+        nextSource='scan-artifact';nextKind='ignore';nextLabel='Artefato de digitalização removido automaticamente';
+      }else if(isRedundantTextGraphicRegion(page,region)){
+        nextSource='ocr-text';nextKind='ignore';nextLabel='Recorte de texto já preservado na transcrição';
+        if(matches.length)region.text=recognized;
       }else if(region.source==='ocr-header'||(recognized&&y<.16)){
         nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
         if(recognized)region.text=recognized;
@@ -1088,8 +1093,13 @@ $('visualRegionList').addEventListener('click',event=>{
     if(centered&&/^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)) {
       return {role:'scene-divider',reason:'Símbolo isolado e centralizado.'};
     }
-    if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.82&&boxWidth<=width*.16) {
-      return {role:'folio',reason:'Número curto próximo ao rodapé.'};
+    if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.72&&centered&&boxWidth<=width*.16) {
+      return {role:'folio',reason:'Número isolado de paginação impressa.'};
+    }
+    const footerToken=text.replace(/^[“"'‘’]+|[“"'‘’]+$/gu,'').trim().toLocaleLowerCase('pt-BR');
+    const commonShortWords=new Set(['a','à','e','é','o','os','as','de','do','da','no','na','em','um','me','te','se','eu','já','não','sim','que','ou','ao']);
+    if(box.y0>=height*.72&&centered&&boxWidth<=width*.13&&/^[\p{L}]{2,4}$/u.test(footerToken)&&!commonShortWords.has(footerToken)) {
+      return {role:'folio',reason:'Fragmento curto isolado na área de rodapé.'};
     }
     const chapterHeading=/^(?:cap[ií]tulo|parte|livro|se[cç][aã]o)\b/iu.test(text);
     const numberedHeading=/^\d+(?:\.\d+)*[.)]?\s+\p{Lu}/u.test(text);
@@ -1222,34 +1232,72 @@ $('visualRegionList').addEventListener('click',event=>{
     return '.editorial-heading{break-after:avoid-page;page-break-after:avoid}.editorial-caption{font-size:.88em;font-style:italic;text-align:center;text-indent:0;margin:.35em auto 1em;max-width:85%}.editorial-running-header{font-size:.72em;text-align:center;text-indent:0;margin:0 0 .65em;color:#555}.editorial-folio{font-size:.78em;text-align:center;text-indent:0;margin:1.4em 0 0;color:#555}.editorial-scene-divider{text-align:center;text-indent:0;letter-spacing:.18em;margin:1.4em 0}';
   }
 
+  function isVisualScanArtifactRegion(page,region){
+    if(!page||!region||!region.bbox)return false;
+    if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
+    if(region.source==='scan-artifact')return true;
+    if(region.source!=='contrast-region')return false;
+    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=region.bbox;
+    if(!width||!height)return false;
+    const bw=Math.max(0,b.x1-b.x0),bh=Math.max(0,b.y1-b.y0);
+    const rw=bw/width,rh=bh/height,area=rw*rh;
+    const horizontalTextStrip=rw>=.18&&rh<=.075&&bw/Math.max(1,bh)>=5.5;
+    const verticalScanSliver=rh>=.12&&rw<=.075&&bh/Math.max(1,bw)>=5.5;
+    const tinyIsolatedMark=area<.0022&&Math.min(rw,rh)<.07;
+    return horizontalTextStrip||verticalScanSliver||tinyIsolatedMark;
+  }
+  function isRedundantTextGraphicRegion(page,region){
+    if(!page||!region||region.source!=='contrast-region'||!region.bbox)return false;
+    if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
+    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0;
+    if(!width||!height)return false;
+    const b=region.bbox,area=((b.x1-b.x0)*(b.y1-b.y0))/Math.max(1,width*height);
+    if(area>.16)return false;
+    return visualRegionOcrMatches(page,region).some(match=>match.score>=.72);
+  }
+  function shortFooterArtifactToken(text){
+    const token=String(text||'').trim().replace(/^[“"'‘’]+|[”"'‘’]+$/gu,'').trim().toLocaleLowerCase('pt-BR');
+    const common=new Set(['a','à','e','é','o','os','as','de','do','da','no','na','em','um','me','te','se','eu','já','não','sim','que','ou','ao','com','por','mas','foi','vai','há','só']);
+    return /^[\p{L}]{1,4}$/u.test(token)&&!common.has(token);
+  }
   function isPrintedFolioTextBlock(block,page){
+    const raw=String(block?.text||'').trim();
     if(block?.role==='folio')return true;
+    if(/^\d{1,4}$/u.test(raw))return true;
     const printedPage=String(page?.printedPage||'').trim();
-    if(printedPage&&block?.isLast&&String(block.text||'').trim()===printedPage)return true;
+    if(printedPage&&raw===printedPage)return true;
     const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
-    if(!b||!width||!height||!/^\\d{1,4}$/u.test(String(block.text||'').trim()))return false;
-    const center=(b.x0+b.x1)/2;
-    return b.y0/height>=.82&&(b.x1-b.x0)/width<=.16&&Math.abs(center-width/2)<=width*.18;
+    const unquoted=raw.replace(/^[“"'‘’]+|[”"'‘’]+$/gu,'').trim();
+    if(/^[A-ZÀ-Ú]$/u.test(unquoted)&&(block?.index===0||block?.isLast))return true;
+    const numeric= /^\d{1,4}$/u.test(raw);
+    if(numeric&&b&&width&&height){
+      const center=(b.x0+b.x1)/2;
+      if(b.y0/height>=.68&&Math.abs(center-width/2)<=width*.2&&(b.x1-b.x0)/width<=.18)return true;
+    }
+    if(shortFooterArtifactToken(raw)){
+      if(b&&width&&height){
+        const center=(b.x0+b.x1)/2;
+        if(b.y0/height>=.68&&Math.abs(center-width/2)<=width*.25&&(b.x1-b.x0)/width<=.18)return true;
+      }
+      if(block?.index<=1||block?.index>=Number(block?.paragraphCount||0)-2)return true;
+    }
+    return false;
   }
   function pageExportBlocks(page,options={}){
-    const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
-    const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity)&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim()));
-    const useGeometry=detected.length===paragraphs.length&&comparableParagraphText(detected.map(item=>item.text).join(' '))===comparableParagraphText(paragraphs.join(' '));
-    const height=page&&page.ocrLayout&&page.ocrLayout.imageHeight||Math.max(1,paragraphs.length);
-    const widths=useGeometry?detected.map(item=>item.bbox.y1-item.bbox.y0).sort((a,b)=>a-b):[];
+    const entries=pageExportParagraphEntries(page);
+    const widths=entries.filter(item=>item.bbox).map(item=>item.bbox.y1-item.bbox.y0).sort((a,b)=>a-b);
     const typicalHeight=widths.length?widths[Math.floor(widths.length/2)]:0;
-    const blocks=paragraphs.map((text,index)=>({
-      type:'text',text:text,index:index,sourceId:useGeometry?(detected[index].id||null):null,
-      roleKey:editorialRoleKey(text,index,useGeometry?(detected[index].id||null):null),
-      bbox:useGeometry?detected[index].bbox:null,
-      y:useGeometry?detected[index].bbox.y0:height*(index+.5)/Math.max(1,paragraphs.length),
-      isLast:index===paragraphs.length-1
+    const blocks=entries.map((entry,index)=>({
+      type:'text',text:entry.text,index:index,sourceId:entry.sourceId||null,
+      roleKey:editorialRoleKey(entry.text,index,entry.sourceId||null),
+      bbox:entry.bbox||null,
+      y:entry.bbox?entry.bbox.y0:(page&&page.ocrLayout&&page.ocrLayout.imageHeight||Math.max(1,entries.length))*(index+.5)/Math.max(1,entries.length),
+      isLast:index===entries.length-1,paragraphCount:entries.length
     }));
     blocks.forEach(block=>{
       const info=editorialRoleInfo(block,page,typicalHeight);
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
-    // Printed folios never enter EPUB/PDF body content.
     const bodyBlocks=options.excludePrintedFolios?blocks.filter(block=>!isPrintedFolioTextBlock(block,page)):blocks.slice();
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
@@ -1257,6 +1305,14 @@ $('visualRegionList').addEventListener('click',event=>{
         region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
         region.reviewedAt=region.reviewedAt||Date.now();
         region.label='Numeração impressa removida automaticamente';
+      }else if(isVisualScanArtifactRegion(page,region)){
+        region.source='scan-artifact';region.kind='ignore';region.classificationMode='automatic';
+        region.reviewedAt=region.reviewedAt||Date.now();
+        region.label='Artefato de digitalização removido automaticamente';
+      }else if(isRedundantTextGraphicRegion(page,region)){
+        region.source='ocr-text';region.kind='ignore';region.classificationMode='automatic';
+        region.reviewedAt=region.reviewedAt||Date.now();
+        region.label='Recorte de texto já preservado na transcrição';
       }else if(region.kind==='graphic')bodyBlocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
       else if(region.kind==='heading'&&region.text)bodyBlocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
@@ -1270,6 +1326,44 @@ $('visualRegionList').addEventListener('click',event=>{
       });
     });
     return orderEditorialBlocks(filtered,page);
+  }
+  function canJoinPageBoundary(previous,next){
+    if(!previous||!next||previous.type!=='text'||next.type!=='text')return false;
+    if(previous.role&&previous.role!=='body')return false;
+    if(next.role&&next.role!=='body')return false;
+    const left=String(previous.text||'').trimEnd(),right=String(next.text||'').trimStart();
+    if(left.length<12||right.length<2)return false;
+    if(/[.!?…]["”’')\]]?$/u.test(left))return false;
+    const nextText=right.replace(/^[“"'‘’(\[]+/u,'');
+    return /^\p{Ll}/u.test(nextText);
+  }
+  async function joinPageBoundaryText(previousText,nextText){
+    const left=String(previousText||'').trimEnd(),right=String(nextText||'').trimStart();
+    if(/-$/u.test(left)&&/^\p{Ll}/u.test(right)){
+      const repaired=await autoRepairLineEndHyphenation(left+'\n'+right);
+      return repaired.text.replace(/\r?\n[ \t]*/gu,'');
+    }
+    return left+' '+right;
+  }
+  async function buildExportBlocksByPage(pages,options={}){
+    const pageBlocks=(pages||[]).map(page=>pageExportBlocks(page,options));
+    for(let index=0;index<pageBlocks.length-1;index++){
+      const current=pageBlocks[index],next=pageBlocks[index+1];
+      const previous=current[current.length-1],first=next[0];
+      if(previous?.type==='text'&&first?.type==='text'){
+        const previousText=comparableParagraphText(previous.text),firstText=comparableParagraphText(first.text);
+        if(previousText.length>=28&&previousText===firstText){
+          previous.duplicateBoundarySuppressed=true;
+          next.shift();
+          continue;
+        }
+      }
+      if(!canJoinPageBoundary(previous,first))continue;
+      previous.text=await joinPageBoundaryText(previous.text,first.text);
+      previous.pageBoundaryMerged=true;
+      next.shift();
+    }
+    return pageBlocks;
   }
 
   async function cropVisualRegionBlob(page,region){
@@ -1426,23 +1520,69 @@ $('visualRegionList').addEventListener('click',event=>{
     // Remove rótulos de captura isolados em qualquer linha; não altera a transcrição salva.
     return String(text || '').replace(/(^|\n)[ \t]*Captura\s+\d+[ \t]*(?:\n|$)/giu, '$1');
   }
-  function pageExportParagraphs(page) {
-    const cleanText = stripLeadingCaptureMarker(page?.text);
-    const fallback = pageAsParagraphs(cleanText);
-    const layout = page?.ocrLayout;
-    const detected = (layout?.paragraphs || [])
-      .filter(item => item?.bbox && [item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
-        && item.bbox.x1 > item.bbox.x0 && item.bbox.y1 > item.bbox.y0)
-      .map(item => String(item.text || '').trim().replace(/\s*\n\s*/g,' '))
-      .filter(text => text && !/^Captura\s+\d+$/iu.test(text));
-    if (!detected.length) return fallback;
-
-    // Use geometry only while its OCR text still matches the editable transcript.
-    // This prevents stale OCR boxes from overwriting corrections made by the reader.
-    const transcript = comparableParagraphText(fallback.join(' '));
-    const layoutText = comparableParagraphText(detected.join(' '));
-    if (!transcript || transcript !== layoutText) return fallback;
-    return detected;
+  function removeRepeatedSentences(text){
+    const source=String(text||'').replace(/\s+/gu,' ').trim();
+    if(!source)return source;
+    const sentences=source.split(/(?<=[.!?…])\s+(?=[“"'‘(\p{Lu}])/u);
+    const kept=[];
+    sentences.forEach(sentence=>{
+      const normalized=comparableParagraphText(sentence);
+      const previous=comparableParagraphText(kept[kept.length-1]||'');
+      if(normalized.length>=28&&normalized===previous)return;
+      kept.push(sentence);
+    });
+    return kept.join(' ').replace(/\s+/gu,' ').trim();
+  }
+  function pageExportParagraphEntries(page){
+    const cleanText=stripLeadingCaptureMarker(page?.text),fallback=pageAsParagraphs(cleanText);
+    const layout=(page?.ocrLayout?.paragraphs||[]).filter(item=>
+      item?.bbox&&[item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
+      &&item.bbox.x1>item.bbox.x0&&item.bbox.y1>item.bbox.y0
+      &&String(item.text||'').trim()&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim())
+    ).map(item=>({
+      text:comparableParagraphText(String(item.text||'').trim().replace(/\s*\n\s*/gu,' ')),
+      bbox:item.bbox,sourceId:item.id||null
+    }));
+    if(!fallback.length||!layout.length){
+      return dedupeAdjacentExportParagraphs(fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null})));
+    }
+    // Preserve explicit paragraph breaks, while matching OCR blocks inside a continuous
+    // transcript. A corrected paragraph remains a standalone chunk; matching neighbours
+    // keep their geometry even when the full page no longer matches the OCR output.
+    const entries=[];
+    let layoutCursor=0;
+    fallback.forEach(paragraph=>{
+      const source=comparableParagraphText(paragraph);
+      let cursor=0,matched=false;
+      for(let j=layoutCursor;j<layout.length;j++){
+        const item=layout[j];
+        if(!item.text)continue;
+        const position=source.indexOf(item.text,cursor);
+        if(position<0)continue;
+        const gap=source.slice(cursor,position).trim();
+        if(gap)entries.push({text:removeRepeatedSentences(gap),index:entries.length,bbox:null,sourceId:null});
+        entries.push({text:removeRepeatedSentences(item.text),index:entries.length,bbox:item.bbox,sourceId:item.sourceId});
+        cursor=position+item.text.length;
+        layoutCursor=j+1;
+        matched=true;
+      }
+      const tail=source.slice(cursor).trim();
+      if(tail)entries.push({text:removeRepeatedSentences(tail),index:entries.length,bbox:null,sourceId:null});
+      if(!matched&&!tail)entries.push({text:removeRepeatedSentences(source),index:entries.length,bbox:null,sourceId:null});
+    });
+    return dedupeAdjacentExportParagraphs(entries);
+  }
+  function dedupeAdjacentExportParagraphs(entries){
+    const result=[];
+    entries.forEach(entry=>{
+      const current=comparableParagraphText(entry.text),previous=comparableParagraphText(result[result.length-1]?.text||'');
+      if(current.length>=28&&current===previous)return;
+      result.push(entry);
+    });
+    return result;
+  }
+  function pageExportParagraphs(page){
+    return pageExportParagraphEntries(page).map(entry=>entry.text);
   }
   function buildBookHtml(project) {
     const pages=pageOrder(project),groups=[];
@@ -1482,8 +1622,9 @@ $('visualRegionList').addEventListener('click',event=>{
       const built=buildBookHtml(project);
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
+        const exportBlocks=await buildExportBlocksByPage(group.pages,{excludePrintedFolios:true});
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
+          const page=group.pages[p],blocks=exportBlocks[p];
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text'){
@@ -1533,8 +1674,9 @@ $('visualRegionList').addEventListener('click',event=>{
       let graphicCount=0;
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],parts=[];
+        const exportBlocks=await buildExportBlocksByPage(group.pages,{excludePrintedFolios:true});
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
+          const page=group.pages[p],blocks=exportBlocks[p];
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));

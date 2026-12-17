@@ -1,4 +1,15 @@
-# Digitalizador de Livros — beta 0.4.19
+# Digitalizador de Livros — beta 0.4.20
+
+## Continuidade editorial e limpeza de artefatos — beta 0.4.20
+- Reconstrói parágrafos que atravessam fotografias consecutivas, unindo o fim de uma página ao início da seguinte quando a frase continua.
+- Recompõe palavras divididas por hífen no limite entre fotos usando o dicionário VERO quando disponível.
+- Elimina duplicações consecutivas de parágrafos/frases causadas pela sobreposição ou repetição do OCR.
+- Mantém a geometria dos blocos OCR que continuam alinhados mesmo quando outro trecho da página foi corrigido manualmente.
+- Remove fragmentos de paginação e artefatos textuais curtos de rodapé; ignora tiras horizontais, linhas verticais de digitalização e marcas isoladas detectadas como imagens.
+- Preserva recortes gráficos que tenham sido aprovados manualmente.
+- Os mesmos blocos editoriais corrigidos alimentam a exportação EPUB e PDF.
+
+
 ## Numeração impressa removida — beta 0.4.19
 - Números de página das fotografias são removidos da exportação EPUB e PDF, quer apareçam como texto OCR, quer sejam encontrados como recortes pequenos no centro do rodapé.
 - A referência à página original continua disponível nos metadados internos e no painel do projeto, mas não é impressa no conteúdo exportado.
