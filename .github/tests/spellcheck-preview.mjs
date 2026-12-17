@@ -336,7 +336,26 @@ try {
   await page.locator('#editorialStructurePanel').waitFor({state:'visible'});
   const captionRow=page.locator('.editorial-structure-item[data-editorial-key="block:manual-caption"]');
   if(await captionRow.count()!==1){
-    const diagnostic=await page.evaluate(()=>({pageId:document.querySelector('#pageEditor')?.dataset.pageId,panelHidden:document.querySelector('#editorialStructurePanel')?.classList.contains('hidden'),summary:document.querySelector('#editorialStructureSummary')?.textContent,rows:[...document.querySelectorAll('.editorial-structure-item')].map(row=>({key:row.dataset.editorialKey,text:row.querySelector('strong')?.textContent})),text:document.querySelector('#pageTextInput')?.value}));
+    const diagnostic=await page.evaluate(async()=>{
+      const req=indexedDB.open('digitalizador-livros-local',5);
+      const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+      const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+      db.close();
+      const project=all.find(item=>item.title==='TESTE AUTOMATIZADO VERO');
+      const target=project?.pages.find(item=>item.id==='duas-colunas');
+      return {
+        pageId:document.querySelector('#pageEditor')?.dataset.pageId,
+        panelPageId:document.querySelector('#editorialStructurePanel')?.dataset.pageId,
+        panelHidden:document.querySelector('#editorialStructurePanel')?.classList.contains('hidden'),
+        summary:document.querySelector('#editorialStructureSummary')?.textContent,
+        rows:[...document.querySelectorAll('.editorial-structure-item')].map(row=>({key:row.dataset.editorialKey,text:row.querySelector('strong')?.textContent})),
+        inputText:document.querySelector('#pageTextInput')?.value,
+        dbText:target?.text,
+        dbLayoutParagraphs:target?.ocrLayout?.paragraphs?.map(item=>({id:item.id,text:item.text,bbox:item.bbox})),
+        dbEditorialRoles:target?.editorialRoles,
+        pageIds:project?.pages.map(item=>item.id)
+      };
+    });
     throw new Error('A classificação manual não encontrou o bloco estável da legenda: '+JSON.stringify(diagnostic));
   }
   if(await captionRow.locator('select').inputValue()!=='folio')throw new Error('A compatibilidade com a classificação editorial legada não foi carregada.');
