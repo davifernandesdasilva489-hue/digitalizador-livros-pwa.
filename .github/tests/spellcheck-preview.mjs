@@ -241,12 +241,13 @@ try {
   const regionSelect=page.locator('#visualRegionList select').first();
   if(await page.locator('#visualRegionList select').count()===0)throw new Error('A revisão de elementos visuais não exibiu as regiões candidatas.');
   await page.locator('#visualRegionList img').first().waitFor({state:'visible'});
-  await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.src.startsWith('blob:')||document.querySelector('#visualRegionList .visual-region-preview span')?.textContent.startsWith('Prévia indisponível'));
-  if(!(await page.locator('#visualRegionList img').first().getAttribute('src'))?.startsWith('blob:'))throw new Error('A miniatura real do recorte não foi criada: '+await page.locator('#visualRegionList .visual-region-preview span').first().textContent());
+  await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.style.position==='absolute'||document.querySelector('#visualRegionList .visual-region-preview span')?.textContent.startsWith('Prévia indisponível'));
+  if(await page.locator('#visualRegionList img').first().evaluate(img=>img.style.position)!=='absolute')throw new Error('A miniatura recortada não foi posicionada sobre a imagem original: '+await page.locator('#visualRegionList .visual-region-preview span').first().textContent());
   await regionSelect.selectOption('graphic');
-  await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.src.startsWith('blob:'));
+  await page.waitForFunction(()=>document.querySelector('#visualRegionList img')?.style.position==='absolute');
   await page.locator('#visualRegionList button[data-visual-action="zoom"]').first().click();
   await page.locator('#visualCropZoomDialog').waitFor({state:'visible'});
+  if(!(await page.locator('#visualCropZoomImage').evaluate(el=>el.style.backgroundImage.includes('blob:'))))throw new Error('A ampliação não está mostrando a região da fotografia original.');
   await page.locator('#closeVisualCropZoom').click();
   const beforeSplit=await page.locator('#visualRegionList [data-region-card]').count();
   await page.locator('#visualRegionList button[data-visual-action="split"]').first().click();
