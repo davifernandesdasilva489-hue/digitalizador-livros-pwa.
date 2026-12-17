@@ -1287,13 +1287,20 @@ $('visualRegionList').addEventListener('click',event=>{
     }
     return output;
   }
+  function geometryComparableParagraphText(text){
+    return String(text||'').normalize('NFC').toLocaleLowerCase('pt-BR')
+      .replace(/\u00ad/gu,'')
+      .replace(/[^\p{L}\p{N}]+/gu,' ')
+      .replace(/\s+/gu,' ').trim();
+  }
   function matchExportParagraphGeometry(paragraphs,page){
     const layout=page?.ocrLayout||{},items=(layout.paragraphs||[])
       .filter(item=>validRegionBox(item?.bbox,layout.imageWidth||Infinity,layout.imageHeight||Infinity)&&String(item.text||'').trim());
     const used=new Set();
     return paragraphs.map(text=>{
       const key=comparableParagraphText(text);
-      const index=items.findIndex((item,i)=>!used.has(i)&&comparableParagraphText(item.text)===key);
+      const normalized=geometryComparableParagraphText(text);
+      const index=items.findIndex((item,i)=>!used.has(i)&&geometryComparableParagraphText(item.text)===normalized);
       if(index<0)return null;
       used.add(index);
       return items[index];
@@ -1593,8 +1600,8 @@ $('visualRegionList').addEventListener('click',event=>{
       .map(item=>String(item.text||'').trim().replace(/\s*\n\s*/g,' '))
       .filter(text=>text&&!/^Captura\s+\d+$/iu.test(text));
     if(!detected.length)return cleanOcrExportParagraphs(fallback);
-    const transcript=comparableParagraphText(fallback.join(' '));
-    const layoutText=comparableParagraphText(detected.join(' '));
+    const transcript=geometryComparableParagraphText(fallback.join(' '));
+    const layoutText=geometryComparableParagraphText(detected.join(' '));
     return cleanOcrExportParagraphs(transcript&&transcript===layoutText?detected:fallback);
   }
   function buildBookHtml(project) {
