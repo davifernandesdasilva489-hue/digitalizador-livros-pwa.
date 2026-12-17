@@ -954,7 +954,7 @@ $('visualRegionList').addEventListener('click',event=>{
       if(region.kind==='graphic')blocks.push({type:'graphic',region:region,y:region.bbox.y0});
       else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,y:region.bbox.y0});
     });
-    const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
+    const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading'].includes(region.kind));
     const filtered=blocks.filter(block=>{
       if(block.type!=='text')return true;
       return !suppressors.some(region=>{
