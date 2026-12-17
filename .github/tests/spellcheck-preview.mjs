@@ -269,6 +269,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(stageBox.x+stageBox.width*.34,stageBox.y+stageBox.height*.32,{steps:4});
   await page.mouse.up();
+  await page.waitForFunction(count=>document.querySelectorAll('#visualRegionList [data-region-card]').length>=count+1,beforeSplit);
   const manualCount=await page.locator('#visualRegionList [data-region-card]').count();
   if(manualCount<2)throw new Error('O recorte manual não foi criado sobre a fotografia.');
   await page.locator('#pageList .page-item').filter({hasText:'Captura 1'}).click();
