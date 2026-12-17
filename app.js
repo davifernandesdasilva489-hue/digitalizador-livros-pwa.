@@ -832,6 +832,8 @@ $('visualRegionList').addEventListener('click',event=>{
       if(isPrintedFolioRegion(page,region)){
         nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
         if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
+      }else if(isInsignificantVisualFragment(page,region)){
+        nextSource='contrast-artifact';nextKind='ignore';nextLabel='Fragmento visual residual descartado automaticamente';
       }else if(region.source==='ocr-header'||(recognized&&y<.16)){
         nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
         if(recognized)region.text=recognized;
