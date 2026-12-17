@@ -1247,8 +1247,8 @@ $('visualRegionList').addEventListener('click',event=>{
         region.source='ocr-folio';region.kind='ignore';region.classificationMode='automatic';
         region.reviewedAt=region.reviewedAt||Date.now();
         region.label='Numeração impressa removida automaticamente';
-      }else if(region.kind==='graphic')blocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
-      else if(region.kind==='heading'&&region.text)blocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
+      }else if(region.kind==='graphic')bodyBlocks.push({type:'graphic',region:region,bbox:region.bbox,y:region.bbox.y0});
+      else if(region.kind==='heading'&&region.text)bodyBlocks.push({type:'heading',text:region.text,region:region,bbox:region.bbox,y:region.bbox.y0});
     });
     const suppressors=regions.filter(region=>visualRegionSuppressesText(region)&&['graphic','heading','ignore'].includes(region.kind));
     const filtered=bodyBlocks.filter(block=>{
