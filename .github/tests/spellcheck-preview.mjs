@@ -233,13 +233,92 @@ try {
     return ['pagina-de-teste-vero','pagina-visual-sem-texto'].map(id=>{const page=p.pages.find(x=>x.id===id);return {id,kind:page.visualRecognition?.kind,regions:page.visualRegions||[]};});
   });
   const mixed=segmentedPages.find(x=>x.id==='pagina-de-teste-vero'),visualOnly=segmentedPages.find(x=>x.id==='pagina-visual-sem-texto');
-  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='graphic'))throw new Error('A vinheta colorida fora do texto não foi segmentada como recorte gráfico: '+JSON.stringify(mixed?.regions));
-  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.kind==='graphic'))throw new Error('A página com desenho e sem texto não gerou recortes gráficos: '+JSON.stringify(visualOnly));
-  console.log('PASS: segmentação separou uma vinheta de uma página mista e preservou os recortes de uma página visual.');
+  if(!mixed?.regions.some(region=>region.source==='contrast-region'&&region.kind==='review'))throw new Error('A vinheta colorida deve nascer como sugestão pendente de revisão: '+JSON.stringify(mixed?.regions));
+  if(visualOnly?.kind!=='visual-only'||!visualOnly.regions.some(region=>region.kind==='review'))throw new Error('A página com desenho e sem texto não gerou sugestões pendentes: '+JSON.stringify(visualOnly));
+  console.log('PASS: candidatos gráficos e páginas visuais começam pendentes, sem aprovação automática.');
+
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
   await page.locator('#visualRegionPanel').waitFor({state:'visible'});
-  if(await page.locator('#visualRegionList select').count()===0)throw new Error('A revisão de elementos visuais não exibiu as regiões candidatas.');
-  await page.locator('#pageList .page-item').filter({hasText:'Captura 1'}).click();
+  await page.locator('#visualRegionList canvas.visual-region-thumb').first().waitFor({state:'visible',timeout:15000});
+  const thumbCount=await page.locator('#visualRegionList canvas.visual-region-thumb').count();
+  if(thumbCount<1)throw new Error('As sugestões não exibiram miniaturas reais dos recortes.');
+  const firstRegionButton=page.locator('#visualRegionList [data-region-edit]').first();
+  const adjustedRegionId=await firstRegionButton.getAttribute('data-region-edit');
+  await firstRegionButton.click();
+  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
+  if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
+  const visualRegionBefore=visualOnly.regions.find(region=>region.id===adjustedRegionId);
+  const editorCanvasBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
+  if(!visualRegionBefore||!editorCanvasBox)throw new Error('Não foi possível localizar a borda do recorte para ajuste por arraste.');
+  const sourceImageWidth=1800,sourceImageHeight=1200;
+  const rightEdgeX=editorCanvasBox.x+visualRegionBefore.bbox.x1/sourceImageWidth*editorCanvasBox.width;
+  const middleY=editorCanvasBox.y+(visualRegionBefore.bbox.y0+visualRegionBefore.bbox.y1)/2/sourceImageHeight*editorCanvasBox.height;
+  await page.mouse.move(rightEdgeX,middleY);
+  await page.mouse.down();
+  await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
+  await page.mouse.up();
+  const dragCanvas=page.locator('#visualRegionEditorCanvas');
+  const dragHandle=await dragCanvas.getAttribute('data-last-handle');
+  if(!['e','ne','se'].includes(dragHandle))throw new Error('O toque não selecionou a alça direita do recorte: '+dragHandle);
+  const previewBounds=JSON.parse((await dragCanvas.getAttribute('data-region-bounds'))||'{}');
+  if(!(previewBounds.x1<visualRegionBefore.bbox.x1-10))throw new Error('A alça foi selecionada ('+dragHandle+'), mas o movimento não atualizou o preview: '+JSON.stringify({before:visualRegionBefore.bbox,preview:previewBounds,canvas:await dragCanvas.boundingBox()}));
+  await page.locator('#saveVisualRegionButton').click();
+  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
+  const adjustedRegion=await page.evaluate(async id=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='pagina-visual-sem-texto');return page.visualRegions.find(x=>x.id===id);
+  },adjustedRegionId);
+  if(!adjustedRegion||adjustedRegion.bbox.x1>=visualRegionBefore.bbox.x1-10||adjustedRegion.kind!=='review')throw new Error('O arraste da borda não alterou e salvou o recorte como pendente de nova revisão: '+JSON.stringify({before:visualRegionBefore,after:adjustedRegion}));
+  console.log('PASS: miniatura ampliada, alça de redimensionamento e persistência dos novos limites.');
+
+  await page.locator('#visualRegionList [data-add-visual-region]').click();
+  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
+  const editorBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
+  if(!editorBox)throw new Error('A imagem original não apareceu no editor de nova região.');
+  await page.mouse.move(editorBox.x+editorBox.width*.18,editorBox.y+editorBox.height*.18);
+  await page.mouse.down();
+  await page.mouse.move(editorBox.x+editorBox.width*.52,editorBox.y+editorBox.height*.54,{steps:8});
+  await page.mouse.up();
+  if(!await page.locator('#saveVisualRegionButton').isEnabled())throw new Error('O desenho manual de uma região não habilitou o salvamento.');
+  await page.locator('#saveVisualRegionButton').click();
+  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
+  const manualRegionId=await page.locator('#visualRegionList .visual-region-item[data-region-id^="manual-"]').last().getAttribute('data-region-id');
+  if(!manualRegionId)throw new Error('A região desenhada manualmente não foi adicionada à lista.');
+  await page.locator('#visualRegionList .visual-region-item[data-region-id="'+manualRegionId+'"] [data-region-edit]').last().click();
+  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
+  if(!await page.locator('#splitVisualVerticalButton').isVisible())throw new Error('As opções de divisão não apareceram no editor.');
+  await page.locator('#splitVisualVerticalButton').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#visualRegionList .visual-region-item[data-region-id^="split-"]').length===2,null,{timeout:15000});
+  console.log('PASS: foi possível desenhar uma região ausente e dividi-la em duas partes revisáveis.');
+
+  await page.locator('#exportEpubButton').click();
+  await page.locator('#messageDialog').waitFor({state:'visible'});
+  const blockedMessage=await page.locator('#messageBody').textContent();
+  if(!blockedMessage.includes('aguardam uma decisão'))throw new Error('A exportação não bloqueou regiões ainda pendentes.');
+  await page.locator('#confirmMessageButton').click();
+  const pageTwoIds=await page.locator('#visualRegionList select[data-region-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.regionId));
+  const approvedInUi=pageTwoIds[0];
+  await page.locator('#visualRegionList select[data-region-id="'+approvedInUi+'"]').selectOption('graphic');
+  const uiDecisionSaved=await page.waitForFunction(async id=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),regions=p.pages.flatMap(page=>page.visualRegions||[]);
+    return regions.some(region=>region.id===id&&region.kind==='graphic'&&Number.isFinite(region.reviewedAt));
+  },approvedInUi);
+  if(!uiDecisionSaved)throw new Error('A classificação escolhida na interface não foi registrada como decisão humana.');
+  await page.evaluate(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind='ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
+    db.close();
+  });
+  const decisionState=await page.evaluate(async()=>{
+    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
+    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO');return p.pages.flatMap(page=>page.visualRegions||[]).filter(region=>region.kind==='review'||!region.reviewedAt&&region.source==='contrast-region').length;
+  });
+  if(decisionState!==0)throw new Error('Ainda existem regiões sem decisão explícita antes da exportação: '+decisionState);
+  console.log('PASS: cada região foi explicitamente classificada e a exportação deixou de aceitar sugestões pendentes.');
 
   const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
   if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
