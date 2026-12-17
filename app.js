@@ -661,6 +661,19 @@ $('visualRegionList').addEventListener('click',event=>{
     return merged;
   }
 
+  function isDialogicEditorialText(value){
+    const text=String(value||'').trim();
+    if(!text)return false;
+    return /[“”"'‘’]/u.test(text)||/[?!…]/u.test(text)
+      ||/\b(?:disse|falei|perguntou|respondeu|gritou|sussurrou|murmurou|comentou)\b/iu.test(text);
+  }
+  function isLikelyRunningHeaderText(value){
+    const text=String(value||'').trim();
+    if(!text||text.length>90||isDialogicEditorialText(text))return false;
+    if(/^(?:cap[ií]tulo|parte|livro|se[cç][aã]o)\b/iu.test(text))return false;
+    const letters=text.replace(/[^\p{L}]/gu,'');
+    return !!letters&&letters===letters.toLocaleUpperCase('pt-BR')&&(text.match(/\S+/g)||[]).length<=8;
+  }
   async function detectPageVisualRegions(page){
     if(!page||!page.imageBlob)return [];
     let bitmap=null;
@@ -757,7 +770,9 @@ $('visualRegionList').addEventListener('click',event=>{
       });
 
       const paragraphs=(page.ocrLayout&&page.ocrLayout.paragraphs||[]).filter(p=>validRegionBox(p.bbox,originalWidth,originalHeight)&&String(p.text||'').trim());
-      const headerParas=paragraphs.filter(p=>p.bbox.y0<originalHeight*.14&&String(p.text).trim().length<=180);
+      // Só texto claramente em caixa alta é tratado como cabeçalho/logotipo.
+      // Frases e falas que começam no topo continuam no fluxo normal de leitura.
+      const headerParas=paragraphs.filter(p=>p.bbox.y0<originalHeight*.14&&isLikelyRunningHeaderText(p.text));
       const regions=visualCandidates.slice();
       if(headerParas.length){
         const bbox=headerParas.reduce((acc,p)=>({x0:Math.min(acc.x0,p.bbox.x0),y0:Math.min(acc.y0,p.bbox.y0),x1:Math.max(acc.x1,p.bbox.x1),y1:Math.max(acc.y1,p.bbox.y1)}),{x0:Infinity,y0:Infinity,x1:0,y1:0});
@@ -767,7 +782,8 @@ $('visualRegionList').addEventListener('click',event=>{
       paragraphs.filter(p=>{
         const text=String(p.text||'').trim(),box=p.bbox,center=(box.x0+box.x1)/2;
         const y=box.y0/originalHeight,wordCount=(text.match(/\S+/g)||[]).length;
-        return y>=.14&&y<.42&&text.length<=75&&wordCount<=10&&(box.x1-box.x0)<originalWidth*.8&&Math.abs(center-originalWidth/2)<originalWidth*.28;
+        return !isDialogicEditorialText(text)&&y>=.14&&y<.42&&text.length<=75&&wordCount<=10
+          &&(box.x1-box.x0)<originalWidth*.8&&Math.abs(center-originalWidth/2)<originalWidth*.28;
       }).forEach(p=>regions.push({id:'heading-'+p.id,source:'ocr-heading',kind:'review',suggestedKind:'heading',bbox:{...p.bbox},text:String(p.text||'').trim(),label:'Possível título — revisar',reviewedAt:null}));
       const unique=[];
       regions.sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0).forEach(region=>{
@@ -829,31 +845,34 @@ $('visualRegionList').addEventListener('click',event=>{
       const box=region.bbox||{},center=(Number(box.x0)+Number(box.x1))/2;
       const y=Number(box.y0)/height,regionWidth=(Number(box.x1)-Number(box.x0))/width;
       const matches=visualRegionOcrMatches(page,region),recognized=matches.map(item=>item.text).join(' ').trim();
+      const classificationText=recognized||String(region.text||'').trim();
+      const dialogicText=isDialogicEditorialText(classificationText);
+      const runningHeaderText=isLikelyRunningHeaderText(classificationText);
       let nextSource=region.source,nextKind='graphic',nextLabel='Imagem incorporada automaticamente';
       if(isPrintedFolioRegion(page,region)){
         nextSource='ocr-folio';nextKind='ignore';nextLabel='Numeração impressa removida automaticamente';
         if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
       }else if(isInsignificantVisualFragment(page,region)){
         nextSource='contrast-artifact';nextKind='ignore';nextLabel='Fragmento visual residual descartado automaticamente';
-      }else if(region.source==='ocr-header'||(recognized&&y<.16)){
-        nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
-        if(recognized)region.text=recognized;
-      }else if(region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90)){
+      }else if((region.source==='ocr-header'||(recognized&&y<.16))&&runningHeaderText){
+        nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo em caixa alta preservado como imagem';
+        region.text=classificationText;
+      }else if((region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90))&&!dialogicText){
         nextSource='ocr-heading';nextKind='heading';nextLabel='Título identificado automaticamente';
-        if(recognized)region.text=recognized;
+        region.text=classificationText;
       }else if(recognized&&/^\d{1,4}$/u.test(recognized)&&y>=.78){
         nextSource='ocr-folio';nextKind='ignore';nextLabel='Número de página reconhecido automaticamente';
         region.text=recognized;
         if(!page.printedPage)page.printedPage=recognized;
-      }else if(recognized){
+      }else if(recognized||(classificationText&&(region.source==='ocr-heading'||region.source==='ocr-header'))){
+        // Reclassifica regiões OCR antigas que capturaram falas ou frases comuns.
+        // O texto volta ao fluxo normal e deixa de ser suprimido como imagem/título.
         nextSource='ocr-text';nextKind='ignore';nextLabel='Texto reconhecido — mantido no fluxo de leitura';
-        region.text=recognized;
-      }else if(region.source==='ocr-heading'&&region.text){
-        nextKind='heading';nextLabel='Título identificado automaticamente';
+        region.text=classificationText;
       }else if(region.source==='ocr-folio'){
         nextKind='ignore';nextLabel='Número de página reconhecido automaticamente';
-      }else if(region.source==='ocr-header'){
-        nextKind='graphic';nextLabel='Cabeçalho / logotipo preservado como imagem';
+      }else if(region.source==='ocr-heading'||region.source==='ocr-header'){
+        nextSource='ocr-text';nextKind='ignore';nextLabel='Região OCR mantida no fluxo de texto';
       }
       const shouldChange=region.kind!==nextKind||region.source!==nextSource||region.label!==nextLabel
         ||region.classificationMode!=='automatic'||!Number.isFinite(region.reviewedAt);
