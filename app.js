@@ -1272,11 +1272,20 @@ $('visualRegionList').addEventListener('click',event=>{
     const first = await worker.recognize(input, {}, {blocks:true});
     let chosen = first;
     let passes = 1;
-    if ((first.data.confidence ?? 0) < 75) {
+    const firstConfidence=Number(first.data.confidence)||0;
+    const firstWords=words(first.data.text||'');
+    // A confiança pode ficar alta mesmo quando uma foto curva perde linhas inteiras.
+    // Faz uma segunda leitura quando o primeiro passe não é quase perfeito e compara
+    // também a cobertura textual, sem aceitar uma alternativa com confiança muito baixa.
+    if (firstConfidence < 96) {
       await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
       const second = await worker.recognize(input, {}, {blocks:true});
       passes = 2;
-      if ((second.data.confidence ?? 0) > (first.data.confidence ?? 0)) chosen = second;
+      const secondConfidence=Number(second.data.confidence)||0;
+      const secondWords=words(second.data.text||'');
+      const coverageGain=secondWords>=Math.max(firstWords+12,Math.ceil(firstWords*1.18))&&secondConfidence>=75;
+      const confidenceGain=secondConfidence>firstConfidence+2;
+      if (coverageGain||confidenceGain) chosen = second;
     }
     const segmentation = chosen === first ? '4' : '6';
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
