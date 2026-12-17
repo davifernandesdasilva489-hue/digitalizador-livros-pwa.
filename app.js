@@ -1064,6 +1064,7 @@ $('visualRegionList').addEventListener('click',event=>{
   function renderEditorialStructure(page) {
     const panel=$('editorialStructurePanel'),list=$('editorialStructureList'),summary=$('editorialStructureSummary');
     if(!panel||!list||!summary)return;
+    panel.dataset.pageId=page?.id||'';
     const blocks=pageExportBlocks(page).filter(block=>block.type==='text');
     panel.classList.toggle('hidden',!blocks.length);
     list.replaceChildren();
