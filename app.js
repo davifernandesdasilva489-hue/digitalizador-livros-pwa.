@@ -991,7 +991,7 @@ $('visualRegionList').addEventListener('click',event=>{
     const allCaps=text.length<=110&&/\p{L}/u.test(text)&&text===text.toLocaleUpperCase('pt-BR');
     const shortTitle=text.length<=110&&box.y0<=height*.42&&centered;
     const shortStandaloneTitle=text.length<=36&&(text.match(/\S+/g)||[]).length<=5&&box.y0>=height*.14&&box.y0<=height*.38&&boxWidth<=width*.55;
-    const prominent=typicalHeight>0&&boxHeight>=typicalHeight*1.35;
+    const prominent=typicalHeight>0&&boxHeight>=typicalHeight*1.35&&boxWidth<=width*.72;
     if(shortTitle&&(chapterHeading||numberedHeading||allCaps||prominent||shortStandaloneTitle)) {
       return {role:'heading',reason:'Trecho curto, centralizado e em posição compatível com título.'};
     }
