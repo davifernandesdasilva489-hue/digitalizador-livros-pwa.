@@ -425,9 +425,9 @@ try {
     const pdfFailure = await page.evaluate(() => ({ title: document.querySelector('#messageTitle')?.textContent, body: document.querySelector('#messageBody')?.textContent, open: document.querySelector('#messageDialog')?.open }));
     throw new Error(`A janela para preparar o PDF não abriu. Mensagem: ${JSON.stringify(pdfFailure)}; diálogos: ${JSON.stringify(browserDialogs)}`);
   }
-  await pdfPopup.waitForFunction(() => document.body?.innerText.includes('texto de teste') && document.querySelector('section.chapter'), null, { timeout: 30000 });
+  await pdfPopup.waitForFunction(() => document.body?.innerText.includes('O vinho era tinto, pesado e com gosto de fim de verão') && document.querySelector('section.chapter'), null, { timeout: 30000 });
   const pdfHtml = await pdfPopup.content();
-  if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('texto de teste')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
+  if (!/METAMORFOSE/i.test(pdfHtml) || !pdfHtml.includes('O vinho era tinto, pesado e com gosto de fim de verão')) throw new Error('O documento preparado para PDF não preservou o texto das páginas.');
   const finalPdfSection=pdfPopup.locator('section.chapter').last();
   if (await finalPdfSection.locator('h1').count()!==0 || !(await finalPdfSection.textContent()).includes('Três') || (await finalPdfSection.textContent()).includes('E.L.A.S.') || (await finalPdfSection.textContent()).includes('Captura 3')) throw new Error('O PDF inventou título de capítulo ou manteve o logotipo/marcador de captura na página editorial.');
   if(!pdfHtml.includes('class="edition-graphic"')||!pdfHtml.includes('data:image/png;base64,')||pdfHtml.includes('scan-page')) {
