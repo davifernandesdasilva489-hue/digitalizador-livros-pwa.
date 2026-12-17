@@ -1096,7 +1096,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.72&&centered&&boxWidth<=width*.16) {
       return {role:'folio',reason:'Número isolado de paginação impressa.'};
     }
-    const footerToken=text.replace(/^[“\"'‘’]+|[“\"'‘’]+$/gu,'').trim().toLocaleLowerCase('pt-BR');
+    const footerToken=text.replace(/^[“"'‘’]+|[“"'‘’]+$/gu,'').trim().toLocaleLowerCase('pt-BR');
     const commonShortWords=new Set(['a','à','e','é','o','os','as','de','do','da','no','na','em','um','me','te','se','eu','já','não','sim','que','ou','ao']);
     if(box.y0>=height*.72&&centered&&boxWidth<=width*.13&&/^[\p{L}]{2,4}$/u.test(footerToken)&&!commonShortWords.has(footerToken)) {
       return {role:'folio',reason:'Fragmento curto isolado na área de rodapé.'};
