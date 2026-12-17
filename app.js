@@ -471,6 +471,7 @@ $('visualRegionList').addEventListener('click',event=>{
     state.activeProject = hydrateProjectFromStorage(storedProject);
     if (!state.activeProject) return showMessage('Projeto não encontrado','Este projeto pode ter sido removido do armazenamento local.');
     const textRepairs=await autoRepairProjectText(state.activeProject);
+    autoClassifyProjectVisuals(state.activeProject);
     analyzeProjectPages();
     if(textRepairs)showToast(textRepairs+' página(s) tiveram palavras hifenizadas recompostas automaticamente.');
     const record = await projectForStorage(state.activeProject);
