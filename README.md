@@ -1,4 +1,9 @@
-# Digitalizador de Livros — beta 0.4.20
+# Digitalizador de Livros — beta 0.4.21
+## Recortes visuais parciais e fragmentos estreitos — beta 0.4.21
+- Reconhece recortes que cobrem apenas parte de uma linha OCR, evitando que fragmentos de texto sejam exportados como ilustrações duplicadas.
+- Descarta resíduos de contraste muito estreitos e de área muito pequena, sem aplicar esse filtro a decisões manuais de preservação de imagens.
+- Testes E2E incluem um recorte vertical estreito e outro com sobreposição parcial ao texto reconhecido, nas rotinas compartilhadas de exportação EPUB/PDF.
+
 ## Continuidade textual e limpeza de artefatos OCR — beta 0.4.20
 - Recompõe palavras quebradas por hífen no fim de linha ou na separação da fotografia, usando o dicionário VERO pt-BR e sugestões limitadas a uma única substituição de caractere.
 - Reúne blocos que continuam uma frase na fotografia seguinte quando a página anterior termina sem pontuação e o próximo bloco começa em minúscula.
