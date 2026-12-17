@@ -1539,30 +1539,37 @@ $('visualRegionList').addEventListener('click',event=>{
       item?.bbox&&[item.bbox.x0,item.bbox.y0,item.bbox.x1,item.bbox.y1].every(Number.isFinite)
       &&item.bbox.x1>item.bbox.x0&&item.bbox.y1>item.bbox.y0
       &&String(item.text||'').trim()&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim())
-    );
+    ).map(item=>({
+      text:comparableParagraphText(String(item.text||'').trim().replace(/\s*\n\s*/gu,' ')),
+      bbox:item.bbox,sourceId:item.id||null
+    }));
     if(!fallback.length||!layout.length){
       return dedupeAdjacentExportParagraphs(fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null})));
     }
-    // OCR geometry is aligned block by block within the complete editable transcript.
-    // A corrected paragraph therefore does not discard the boxes of neighbouring matches.
-    const source=comparableParagraphText(cleanText);
+    // Preserve explicit paragraph breaks, while matching OCR blocks inside a continuous
+    // transcript. A corrected paragraph remains a standalone chunk; matching neighbours
+    // keep their geometry even when the full page no longer matches the OCR output.
     const entries=[];
-    let cursor=0;
-    layout.forEach((item,index)=>{
-      const block=comparableParagraphText(String(item.text||'').trim().replace(/\s*\n\s*/gu,' '));
-      if(!block)return;
-      const position=source.indexOf(block,cursor);
-      if(position<0)return;
-      const gap=source.slice(cursor,position).trim();
-      if(gap)entries.push({text:removeRepeatedSentences(gap),index:entries.length,bbox:null,sourceId:null});
-      entries.push({text:removeRepeatedSentences(block),index:entries.length,bbox:item.bbox,sourceId:item.id||null});
-      cursor=position+block.length;
+    let layoutCursor=0;
+    fallback.forEach(paragraph=>{
+      const source=comparableParagraphText(paragraph);
+      let cursor=0,matched=false;
+      for(let j=layoutCursor;j<layout.length;j++){
+        const item=layout[j];
+        if(!item.text)continue;
+        const position=source.indexOf(item.text,cursor);
+        if(position<0)continue;
+        const gap=source.slice(cursor,position).trim();
+        if(gap)entries.push({text:removeRepeatedSentences(gap),index:entries.length,bbox:null,sourceId:null});
+        entries.push({text:removeRepeatedSentences(item.text),index:entries.length,bbox:item.bbox,sourceId:item.sourceId});
+        cursor=position+item.text.length;
+        layoutCursor=j+1;
+        matched=true;
+      }
+      const tail=source.slice(cursor).trim();
+      if(tail)entries.push({text:removeRepeatedSentences(tail),index:entries.length,bbox:null,sourceId:null});
+      if(!matched&&!tail)entries.push({text:removeRepeatedSentences(source),index:entries.length,bbox:null,sourceId:null});
     });
-    const tail=source.slice(cursor).trim();
-    if(tail)entries.push({text:removeRepeatedSentences(tail),index:entries.length,bbox:null,sourceId:null});
-    if(!entries.length){
-      return dedupeAdjacentExportParagraphs(fallback.map((text,index)=>({text:removeRepeatedSentences(text),index,bbox:null,sourceId:null})));
-    }
     return dedupeAdjacentExportParagraphs(entries);
   }
   function dedupeAdjacentExportParagraphs(entries){
