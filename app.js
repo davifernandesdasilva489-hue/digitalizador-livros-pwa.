@@ -979,9 +979,10 @@ $('visualRegionList').addEventListener('click',event=>{
     $('ocrProgressText').textContent='Detectando desenhos, logotipos e regiões não textuais…';
     try{
       page.visualRegions=await detectPageVisualRegions(page);page.visualRegionAnalyzedAt=Date.now();delete page.visualRegionError;
+      autoClassifyVisualSuggestions(page);
       await saveProject();renderPageList();renderEditor();
-      showToast(page.visualRegions.length+' região(ões) detectada(s). Revise as sugestões antes de exportar.');
-      if(!page.ocrLayout)showMessage('Reconhecimento de texto recomendado','Execute o OCR antes da segmentação para que as caixas de texto sejam retiradas da análise visual. Sem as caixas de texto, palavras e desenhos podem aparecer juntos como um único recorte.');
+      showToast(page.visualRegions.length+' região(ões) identificadas e classificadas automaticamente.');
+      if(!page.ocrLayout)showMessage('OCR recomendado','A página foi classificada automaticamente, mas o reconhecimento de texto permite distinguir melhor títulos, números e ilustrações.');
     }catch(error){showMessage('Falha na análise visual',error.message||String(error));}
     finally{setBusy(false);$('ocrProgressWrap').classList.add('hidden');renderVisualRegionPanel(page);}
   }
@@ -997,10 +998,11 @@ $('visualRegionList').addEventListener('click',event=>{
         const page=pages[i];$('ocrProgress').style.width=Math.round(i/pages.length*100)+'%';
         $('ocrProgressText').textContent='Analisando elementos visuais: '+(i+1)+' de '+pages.length+'…';
         page.visualRegions=await detectPageVisualRegions(page);page.visualRegionAnalyzedAt=Date.now();delete page.visualRegionError;
+        autoClassifyVisualSuggestions(page);
         totalRegions+=page.visualRegions.length;analyzed++;await saveProject();
       }
       renderPageList();renderEditor();
-      showMessage('Análise visual concluída',analyzed+' página(s) analisadas e '+totalRegions+' região(ões) candidata(s) encontradas. Revise cada região e escolha se ela deve virar imagem, título, texto ou ser ignorada.');
+      showMessage('Análise automática concluída',analyzed+' página(s) analisadas. '+totalRegions+' regiões foram classificadas automaticamente para entrar como imagem, título ou texto sem duplicação.');
     }catch(error){showMessage('Análise visual interrompida',analyzed+' página(s) foram salvas. '+(error.message||error));}
     finally{setBusy(false);$('ocrProgressWrap').classList.add('hidden');}
   }
@@ -1304,6 +1306,7 @@ $('visualRegionList').addEventListener('click',event=>{
         $('ocrProgressText').textContent='OCR concluído nesta página. Identificando elementos gráficos…';
         page.visualRegions=await detectPageVisualRegions(page);
         page.visualRegionAnalyzedAt=Date.now();
+        autoClassifyVisualSuggestions(page);
         analyzePage(page);
         await saveProject();
         if (i===0) { state.selectedPageId=page.id; renderPageList(); renderEditor(); }
