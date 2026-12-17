@@ -833,12 +833,18 @@
       addVisualActionButton(actions,'Remover','remove',region.id,true);
       const controls=document.createElement('div');controls.className='visual-region-controls';controls.append(select,actions);
       row.append(preview,copy,controls);list.appendChild(row);
-      const source=$('pagePreview'),url=source.dataset.objectUrl||source.src,iw=source.naturalWidth,ih=source.naturalHeight,b=region.bbox,cw=b.x1-b.x0,ch=b.y1-b.y0;
-      if(url&&iw&&ih&&cw>0&&ch>0){
-        const scale=Math.min(100/cw,82/ch),drawWidth=iw*scale,drawHeight=ih*scale;
-        image.src=url;image.style.position='absolute';image.style.maxWidth='none';image.style.maxHeight='none';image.style.width=drawWidth+'px';image.style.height=drawHeight+'px';image.style.left=(-b.x0*scale)+'px';image.style.top=(-b.y0*scale)+'px';image.style.objectFit='fill';
-        state.visualPreviewUrls.set(visualPreviewKey(page,region),{url,imageWidth:iw,imageHeight:ih,bbox:{...b},scale});placeholder.remove();
-      }else placeholder.textContent='Prévia indisponível: imagem original não carregada.';
+      const source=$('pagePreview'),b=region.bbox,cw=b.x1-b.x0,ch=b.y1-b.y0;
+      (async()=>{
+        try{
+          if(!source.complete||!source.naturalWidth)await source.decode();
+          const url=source.dataset.objectUrl||source.src,iw=source.naturalWidth,ih=source.naturalHeight;
+          if(!url||!iw||!ih||cw<=0||ch<=0)throw new Error('imagem original não carregada ou coordenadas inválidas');
+          const scale=Math.min(100/cw,82/ch),drawWidth=iw*scale,drawHeight=ih*scale;
+          if(!image.isConnected)return;
+          image.src=url;image.style.position='absolute';image.style.maxWidth='none';image.style.maxHeight='none';image.style.width=drawWidth+'px';image.style.height=drawHeight+'px';image.style.left=(-b.x0*scale)+'px';image.style.top=(-b.y0*scale)+'px';image.style.objectFit='fill';
+          state.visualPreviewUrls.set(visualPreviewKey(page,region),{url,imageWidth:iw,imageHeight:ih,bbox:{...b},scale});placeholder.remove();
+        }catch(error){placeholder.textContent='Prévia indisponível: '+String(error?.message||error).slice(0,100);}
+      })();
     });
     renderPageLayout(page);
   }
