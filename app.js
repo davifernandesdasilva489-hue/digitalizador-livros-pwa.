@@ -894,7 +894,7 @@ $('visualRegionList').addEventListener('click',event=>{
       region.bbox={...b};region.kind='review';region.reviewedAt=null;region.label=(region.label||'Elemento visual')+' — ajuste manual; revisar';
     }
     page.visualRegionAnalyzedAt=page.visualRegionAnalyzedAt||Date.now();
-    closeVisualRegionEditor();await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Limites do recorte salvos. Classifique novamente antes de exportar.');
+    await saveProject();closeVisualRegionEditor();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Limites do recorte salvos. Classifique novamente antes de exportar.');
   }
   async function splitVisualRegion(axis){
     const editor=state.visualEditor;if(!editor?.regionId||!editor?.bbox)return;const page=editor.page,old=(page.visualRegions||[]).find(item=>item.id===editor.regionId),b=editor.bbox;
@@ -905,7 +905,7 @@ $('visualRegionList').addEventListener('click',event=>{
     else{const mid=b.y0+height/2;first={x0:b.x0,y0:b.y0,x1:b.x1,y1:mid};second={x0:b.x0,y0:mid,x1:b.x1,y1:b.y1};}
     const makePart=(bbox,index)=>({id:'split-'+makeId(),source:'manual-split',kind:'review',bbox,text:'',label:'Parte '+index+' da região dividida — revisar',parentRegionId:old.id,reviewedAt:null});
     const index=page.visualRegions.indexOf(old);page.visualRegions.splice(index,1,makePart(first,1),makePart(second,2));
-    closeVisualRegionEditor();await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Região dividida em duas partes. Revise a classificação de cada uma.');
+    await saveProject();closeVisualRegionEditor();renderVisualRegionPanel(page);renderPageLayout(page);showToast('Região dividida em duas partes. Revise a classificação de cada uma.');
   }
 
   async function analyzeSelectedPageVisuals(){
