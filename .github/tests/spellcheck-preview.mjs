@@ -367,7 +367,16 @@ try {
   if (!epubOutput.chapter.includes('<p>Primeiro parágrafo com duas linhas. Continuação da primeira unidade.</p><p>Segundo parágrafo iniciado abaixo.</p>')) {
     throw new Error('O EPUB não aproveitou a separação geométrica entre parágrafos detectados pelo OCR.');
   }
-  if (!epubOutput.chapter.includes('<h2 class="edition-heading editorial-heading">Três</h2>') || !epubOutput.chapter.includes('<p class="editorial-folio">97</p>')) throw new Error('A página de uma coluna não preservou o título curto centralizado ou o fólio.');
+  const hasThreeHeading=epubOutput.chapter.includes('<h2 class="edition-heading editorial-heading">Três</h2>');
+  const hasFolio=epubOutput.chapter.includes('<p class="editorial-folio">97</p>');
+  if(!hasThreeHeading||!hasFolio){
+    const titleAt=epubOutput.chapter.indexOf('Três'),folioAt=epubOutput.chapter.indexOf('97');
+    throw new Error('A página de uma coluna não preservou título/fólio automaticamente: '+JSON.stringify({
+      hasThreeHeading,hasFolio,
+      titleContext:titleAt>=0?epubOutput.chapter.slice(Math.max(0,titleAt-180),titleAt+260):'Três ausente',
+      folioContext:folioAt>=0?epubOutput.chapter.slice(Math.max(0,folioAt-160),folioAt+180):'97 ausente'
+    }));
+  }
   if (epubOutput.chapter.includes('E.L.A.S.') || epubOutput.chapter.includes('TANA FRENCH') || epubOutput.chapter.includes('Captura 3')) throw new Error('O logotipo ou o marcador de captura foi exportado como texto corrido.');
   const visualClassifications=await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
