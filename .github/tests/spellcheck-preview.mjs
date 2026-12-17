@@ -310,7 +310,7 @@ try {
   if(!uiDecisionSaved)throw new Error('A classificação escolhida na interface não foi registrada como decisão humana.');
   await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind='ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
+    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind=region.suggestedKind||'ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
     db.close();
   });
   const decisionState=await page.evaluate(async()=>{
