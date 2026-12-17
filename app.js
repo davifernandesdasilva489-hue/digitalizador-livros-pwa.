@@ -1003,7 +1003,9 @@ $('visualRegionList').addEventListener('click',event=>{
   function editorialRoleInfo(block,page,typicalHeight) {
     const key=block.roleKey||editorialRoleKey(block.text,block.index,block.sourceId);
     const legacyKey=legacyEditorialRoleKey(block.text,block.index);
-    const saved=(page.editorialRoles||[]).find(item=>item&&((item.key===key)||(item.key===legacyKey))&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role));
+    const roles=page.editorialRoles||[];
+    const saved=roles.find(item=>item&&item.key===key&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role))
+      ||roles.find(item=>item&&item.key===legacyKey&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role));
     if(saved)return {role:saved.role,source:'manual',reason:'Classificação definida manualmente.'};
     const inferred=inferEditorialRole(block,page,typicalHeight);
     return {role:inferred.role,source:'automatic',reason:inferred.reason};
@@ -1080,7 +1082,7 @@ $('visualRegionList').addEventListener('click',event=>{
       copy.append(excerpt,note);
       const controls=document.createElement('div');controls.className='editorial-structure-controls';
       const label=document.createElement('label');label.textContent='Tipo editorial';
-      const select=document.createElement('select');select.dataset.editorialKey=block.roleKey;
+      const select=document.createElement('select');select.dataset.editorialKey=block.roleKey;select.dataset.editorialLegacyKey=legacyEditorialRoleKey(block.text,block.index);
       select.setAttribute('aria-label','Tipo editorial de '+block.text.slice(0,70));
       const automaticOption=document.createElement('option');automaticOption.value='auto';
       automaticOption.textContent='Automático — '+EDITORIAL_ROLE_LABELS[block.role];select.appendChild(automaticOption);
@@ -1408,7 +1410,7 @@ $('visualRegionList').addEventListener('click',event=>{
       const select=event.target.closest('select[data-editorial-key]'),page=selectedPage();
       if(!select||!page)return;
       page.editorialRoles=page.editorialRoles||[];
-      page.editorialRoles=page.editorialRoles.filter(item=>item.key!==select.dataset.editorialKey);
+      page.editorialRoles=page.editorialRoles.filter(item=>item.key!==select.dataset.editorialKey&&item.key!==select.dataset.editorialLegacyKey);
       if(select.value!=='auto')page.editorialRoles.push({key:select.dataset.editorialKey,role:select.value});
       await saveProject();renderEditorialStructure(page);
       showToast('Estrutura editorial salva. O texto original foi mantido.');
