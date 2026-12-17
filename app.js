@@ -1308,7 +1308,8 @@ $('visualRegionList').addEventListener('click',event=>{
     });
   }
   function isInsignificantVisualFragment(page,region){
-    if(!page||!region?.bbox||region.source!=='contrast-region')return false;
+    // Preserva a classificação de fragmento descartado em reanálises subsequentes.
+    if(!page||!region?.bbox||!['contrast-region','contrast-artifact'].includes(region.source))return false;
     if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
     const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=region.bbox;
     if(!(width>0&&height>0))return false;
