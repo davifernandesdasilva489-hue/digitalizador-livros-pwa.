@@ -1123,7 +1123,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(!dialogueOrSentence&&shortTitle&&(chapterHeading||numberedHeading||allCaps||prominent||shortStandaloneTitle)) {
       return {role:'heading',reason:'Trecho curto, centralizado e em posição compatível com título.'};
     }
-    if(box.y0<=height*.09&&text.length<=100&&boxWidth<=width*.72) {
+    if(!dialogueOrSentence&&box.y0<=height*.09&&text.length<=100&&boxWidth<=width*.72) {
       return {role:'running-header',reason:'Trecho curto junto ao cabeçalho da página.'};
     }
     const graphics=(page.visualRegions||[]).filter(region=>region.kind==='graphic'&&region.bbox);
