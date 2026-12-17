@@ -226,7 +226,7 @@ try {
   if(!layout.layout?.imageWidth||!layout.layout?.imageHeight||!Array.isArray(layout.layout.lines)||!layout.layout.lines.length)throw new Error('Layout sem dimensões ou caixas de linha.');
   if(layout.layout.imageWidth!==1400||layout.layout.imageHeight!==1000||layout.maxX>layout.dimensions.width+2||layout.maxY>layout.dimensions.height+2)throw new Error('As caixas do OCR não foram convertidas para as dimensões da fotografia original: '+JSON.stringify(layout));
   if(!['contrast','adaptive-local','original'].includes(layout.preprocessing)||!Number.isFinite(layout.passes)||layout.passes<1)throw new Error('O processamento OCR não registrou suas variantes e passagens: '+JSON.stringify(layout));
-  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
+  await page.locator('#pageLayoutPanel').waitFor({state:'visible'});await page.locator('#layoutLayerSelect').selectOption('lines');if(await page.locator('#pageLayoutOverlay rect').count()!==layout.layout.lines.length)throw new Error('Overlay não corresponde às linhas.');
   console.log('PASS: layout geométrico armazenou coordenadas e desenhou caixas de linhas na página sintética.');
   const segmentedPages=await page.evaluate(async()=>{
     const req=indexedDB.open('digitalizador-livros-local',5);
