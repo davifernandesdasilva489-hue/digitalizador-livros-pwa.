@@ -240,92 +240,21 @@ try {
 
   await page.locator('#pageList .page-item').filter({hasText:'Captura 2'}).click();
   await page.locator('#visualRegionPanel').waitFor({state:'visible'});
-  await page.locator('#visualRegionList canvas.visual-region-thumb').first().waitFor({state:'visible',timeout:15000});
-  const thumbCount=await page.locator('#visualRegionList canvas.visual-region-thumb').count();
-  if(thumbCount<1)throw new Error('As sugestões não exibiram miniaturas reais dos recortes.');
-  const firstRegionButton=page.locator('#visualRegionList [data-region-edit]').first();
-  const adjustedRegionId=await firstRegionButton.getAttribute('data-region-edit');
-  await firstRegionButton.click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  if(!(await page.locator('#visualRegionCropCanvas').isVisible()))throw new Error('O editor não exibiu a prévia ampliada do recorte.');
-  const visualRegionBefore=visualOnly.regions.find(region=>region.id===adjustedRegionId);
-  const editorCanvasBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
-  if(!visualRegionBefore||!editorCanvasBox)throw new Error('Não foi possível localizar a borda do recorte para ajuste por arraste.');
-  const sourceImageWidth=1800,sourceImageHeight=1200;
-  const rightEdgeX=editorCanvasBox.x+visualRegionBefore.bbox.x1/sourceImageWidth*editorCanvasBox.width;
-  const middleY=editorCanvasBox.y+(visualRegionBefore.bbox.y0+visualRegionBefore.bbox.y1)/2/sourceImageHeight*editorCanvasBox.height;
-  await page.mouse.move(rightEdgeX,middleY);
-  await page.mouse.down();
-  await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
-  await page.mouse.up();
-  const dragCanvas=page.locator('#visualRegionEditorCanvas');
-  const dragHandle=await dragCanvas.getAttribute('data-last-handle');
-  if(!['e','ne','se'].includes(dragHandle))throw new Error('O toque não selecionou a alça direita do recorte: '+dragHandle);
-  const previewBounds=JSON.parse((await dragCanvas.getAttribute('data-region-bounds'))||'{}');
-  if(!(previewBounds.x1<visualRegionBefore.bbox.x1-10))throw new Error('A alça foi selecionada ('+dragHandle+'), mas o movimento não atualizou o preview: '+JSON.stringify({before:visualRegionBefore.bbox,preview:previewBounds,canvas:await dragCanvas.boundingBox()}));
-  await page.locator('#saveVisualRegionButton').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
-  const adjustedRegion=await page.evaluate(async id=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),page=p.pages.find(x=>x.id==='pagina-visual-sem-texto');return page.visualRegions.find(x=>x.id===id);
-  },adjustedRegionId);
-  if(!adjustedRegion||adjustedRegion.bbox.x1>=visualRegionBefore.bbox.x1-10||adjustedRegion.kind!=='review')throw new Error('O arraste da borda não alterou e salvou o recorte como pendente de nova revisão: '+JSON.stringify({before:visualRegionBefore,after:adjustedRegion}));
-  console.log('PASS: miniatura ampliada, alça de redimensionamento e persistência dos novos limites.');
-
-  await page.locator('#visualRegionList [data-add-visual-region]').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  const editorBox=await page.locator('#visualRegionEditorCanvas').boundingBox();
-  if(!editorBox)throw new Error('A imagem original não apareceu no editor de nova região.');
-  await page.mouse.move(editorBox.x+editorBox.width*.18,editorBox.y+editorBox.height*.18);
-  await page.mouse.down();
-  await page.mouse.move(editorBox.x+editorBox.width*.52,editorBox.y+editorBox.height*.54,{steps:8});
-  await page.mouse.up();
-  if(!await page.locator('#saveVisualRegionButton').isEnabled())throw new Error('O desenho manual de uma região não habilitou o salvamento.');
-  await page.locator('#saveVisualRegionButton').click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
-  const manualRegionId=await page.locator('#visualRegionList .visual-region-item[data-region-id^="manual-"]').last().getAttribute('data-region-id');
-  if(!manualRegionId)throw new Error('A região desenhada manualmente não foi adicionada à lista.');
-  await page.locator('#visualRegionList .visual-region-item[data-region-id="'+manualRegionId+'"] [data-region-edit]').last().click();
-  await page.locator('#visualRegionEditorDialog').waitFor({state:'visible'});
-  if(!await page.locator('#splitVisualVerticalButton').isVisible())throw new Error('As opções de divisão não apareceram no editor.');
-  await page.locator('#splitVisualVerticalButton').click();
-  await page.waitForFunction(()=>document.querySelectorAll('#visualRegionList .visual-region-item[data-region-id^="split-"]').length===2,null,{timeout:15000});
-  console.log('PASS: foi possível desenhar uma região ausente e dividi-la em duas partes revisáveis.');
-
-  await page.locator('#exportEpubButton').click();
-  await page.locator('#messageDialog').waitFor({state:'visible'});
-  const blockedMessage=await page.locator('#messageBody').textContent();
-  if(!blockedMessage.includes('aguardam uma decisão'))throw new Error('A exportação não bloqueou regiões ainda pendentes.');
-  await page.locator('#confirmMessageButton').click();
-  const pageTwoIds=await page.locator('#visualRegionList select[data-region-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.regionId));
-  const approvedInUi=pageTwoIds[0];
-  await page.locator('#visualRegionList select[data-region-id="'+approvedInUi+'"]').selectOption('graphic');
-  const uiDecisionSaved=await page.waitForFunction(async id=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO'),regions=p.pages.flatMap(page=>page.visualRegions||[]);
-    return regions.some(region=>region.id===id&&region.kind==='graphic'&&Number.isFinite(region.reviewedAt));
-  },approvedInUi);
-  if(!uiDecisionSaved)throw new Error('A classificação escolhida na interface não foi registrada como decisão humana.');
-  await page.evaluate(async()=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');p.pages.forEach(page=>{(page.visualRegions||[]).forEach(region=>{if(region.kind==='review'||region.source==='contrast-region'&&!region.reviewedAt){region.kind=region.suggestedKind||'ignore';region.reviewedAt=Date.now();}});});store.put(p);};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);});
-    db.close();
-  });
-  const decisionState=await page.evaluate(async()=>{
-    const req=indexedDB.open('digitalizador-livros-local',5),db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});
-    const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-    db.close();const p=all.find(x=>x.title==='TESTE AUTOMATIZADO VERO');return p.pages.flatMap(page=>page.visualRegions||[]).filter(region=>region.kind==='review'||!region.reviewedAt&&region.source==='contrast-region').length;
-  });
-  if(decisionState!==0)throw new Error('Ainda existem regiões sem decisão explícita antes da exportação: '+decisionState);
-  console.log('PASS: cada região foi explicitamente classificada e a exportação deixou de aceitar sugestões pendentes.');
-
+  await page.waitForFunction(()=>document.querySelector('#visualRegionSummary')?.textContent.includes('classificadas automaticamente'),null,{timeout:15000});
+  const automaticPanel=await page.evaluate(()=>({
+    summary:document.querySelector('#visualRegionSummary')?.textContent||'',
+    manualSelectors:document.querySelectorAll('#visualRegionList select[data-region-id]').length,
+    manualEditors:document.querySelectorAll('#visualRegionList [data-region-edit]').length,
+    manualAddButtons:document.querySelectorAll('#visualRegionList [data-add-visual-region]').length
+  }));
+  if(!automaticPanel.summary.includes('0 exceção')||automaticPanel.manualSelectors||automaticPanel.manualEditors||automaticPanel.manualAddButtons)
+    throw new Error('A interface ainda exige classificação ou ajuste manual de regiões: '+JSON.stringify(automaticPanel));
+  console.log('PASS: os recortes são classificados automaticamente e não há controles de classificação manual.');
   const autoCheck=await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});const all=await new Promise((ok,no)=>{const q=db.transaction('projects').objectStore('projects').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});db.close();return all.find(x=>x.title==='TESTE AUTOMATIZADO VERO').pages[0].autoCheck});
   if(!autoCheck||!['passed','needs-attention'].includes(autoCheck.status)||!Array.isArray(autoCheck.issues))throw new Error('A conferência automática não foi salva após o OCR.');
   await page.locator('#autoCheckPanel').waitFor({state:'visible'});
   console.log('PASS: conferência automática foi executada e apresentada após o OCR.');
-  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'geometria-paragrafos',order:6,filename:'zzzzzz-paragrafo-editorial.jpg',text:'E.L.A.S.\nTANA FRENCH ÁRVORE DE OSSOS\nTrês\nCaptura 3\nPrimeiro parágrafo com duas linhas.\nContinuação da primeira unidade.\nSegundo parágrafo iniciado abaixo.\n97',printedPage:'97',chapter:'Capítulo 1',chapterSource:'auto',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'logo-1',bbox:{x0:700,y0:45,x1:1100,y1:100},text:'E.L.A.S.'},{id:'logo-2',bbox:{x0:680,y0:110,x1:1120,y1:190},text:'TANA FRENCH ÁRVORE DE OSSOS'},{id:'title-tres',bbox:{x0:760,y0:250,x1:1040,y1:320},text:'Três'},{id:'capture',bbox:{x0:800,y0:350,x1:1000,y1:390},text:'Captura 3'},{id:'p1',bbox:{x0:120,y0:440,x1:1680,y1:600},text:'Primeiro parágrafo com duas linhas. Continuação da primeira unidade.'},{id:'p2',bbox:{x0:120,y0:650,x1:1680,y1:790},text:'Segundo parágrafo iniciado abaixo.'},{id:'folio-97',bbox:{x0:870,y0:1090,x1:930,y1:1140},text:'97'}]},visualRegions:[{id:'header-logo',source:'ocr-header',kind:'ignore',bbox:{x0:650,y0:35,x1:1150,y1:200},text:'E.L.A.S. TANA FRENCH ÁRVORE DE OSSOS',label:'Logotipo editorial',reviewedAt:Date.now()}]});p.pages.push({id:'edicao-manual',order:3,filename:'pagina-edicao-manual.jpg',text:'Texto corrigido manualmente deve ser mantido.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'old',bbox:{x0:100,y0:200,x1:1600,y1:300},text:'Texto antigo do OCR.'}]}});p.pages.push({id:'duas-colunas',order:4,filename:'zzzz-duas-colunas.jpg',text:'CAPÍTULO 2\nColuna esquerda primeiro parágrafo.\nColuna esquerda segundo parágrafo.\nColuna direita primeiro parágrafo.\nColuna direita segundo parágrafo.\nLegenda manual da coluna esquerda.\n42',printedPage:'',chapter:'Capítulo 2',editorialRoles:[{key:'5:Legenda manual da coluna esquerda.',role:'folio'}],ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'chapter-title',bbox:{x0:550,y0:50,x1:1250,y1:110},text:'CAPÍTULO 2'},{id:'left-1',bbox:{x0:120,y0:200,x1:780,y1:350},text:'Coluna esquerda primeiro parágrafo.'},{id:'left-2',bbox:{x0:120,y0:400,x1:780,y1:550},text:'Coluna esquerda segundo parágrafo.'},{id:'right-1',bbox:{x0:1000,y0:200,x1:1660,y1:350},text:'Coluna direita primeiro parágrafo.'},{id:'right-2',bbox:{x0:1000,y0:400,x1:1660,y1:550},text:'Coluna direita segundo parágrafo.'},{id:'manual-caption',bbox:{x0:120,y0:590,x1:780,y1:640},text:'Legenda manual da coluna esquerda.'},{id:'folio',bbox:{x0:860,y0:1100,x1:940,y1:1140},text:'42'}]}});p.pages.push({id:'capitulo-1-retorno',order:5,filename:'zzzzz-retorno-capitulo-1.txt',text:'Retorno ao capítulo um.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
+  await page.evaluate(async()=>{const req=indexedDB.open('digitalizador-livros-local', 5);const db=await new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)});await new Promise((ok,no)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),q=store.getAll();q.onsuccess=()=>{const p=q.result.find(x=>x.title==='TESTE AUTOMATIZADO VERO');const imageBlob=p.pages[0].imageBlob || (p.pages[0].imageBuffer instanceof ArrayBuffer ? new Blob([p.pages[0].imageBuffer],{type:p.pages[0].imageType||'image/png'}) : null);p.pages.push({id:'ordem-10',order:0,filename:'pagina-10.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'ordem-2',order:1,filename:'pagina-2.jpg',imageBlob,text:'texto de teste',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});p.pages.push({id:'geometria-paragrafos',order:6,filename:'zzzzzz-paragrafo-editorial.jpg',text:'E.L.A.S.\nTANA FRENCH ÁRVORE DE OSSOS\nTrês\nCaptura 3\nPrimeiro parágrafo com duas linhas.\nContinuação da primeira unidade.\nSegundo parágrafo iniciado abaixo.\n97',printedPage:'97',chapter:'Capítulo 1',chapterSource:'auto',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'logo-1',bbox:{x0:700,y0:45,x1:1100,y1:100},text:'E.L.A.S.'},{id:'logo-2',bbox:{x0:680,y0:110,x1:1120,y1:190},text:'TANA FRENCH ÁRVORE DE OSSOS'},{id:'title-tres',bbox:{x0:760,y0:250,x1:1040,y1:320},text:'Três'},{id:'capture',bbox:{x0:800,y0:350,x1:1000,y1:390},text:'Captura 3'},{id:'p1',bbox:{x0:120,y0:440,x1:1680,y1:600},text:'Primeiro parágrafo com duas linhas. Continuação da primeira unidade.'},{id:'p2',bbox:{x0:120,y0:650,x1:1680,y1:790},text:'Segundo parágrafo iniciado abaixo.'},{id:'folio-97',bbox:{x0:870,y0:1090,x1:930,y1:1140},text:'97'}]},visualRegions:[{id:'header-logo',source:'ocr-header',kind:'review',bbox:{x0:650,y0:35,x1:1150,y1:200},text:'E.L.A.S. TANA FRENCH ÁRVORE DE OSSOS',label:'Logotipo editorial',reviewedAt:null},{id:'heading-tres-region',source:'contrast-region',kind:'review',suggestedKind:'graphic',bbox:{x0:760,y0:250,x1:1040,y1:320},text:'',label:'Candidato de contraste',reviewedAt:null},{id:'folio-97-region',source:'contrast-region',kind:'review',suggestedKind:'graphic',bbox:{x0:870,y0:1090,x1:930,y1:1140},text:'',label:'Candidato de contraste',reviewedAt:null}]});p.pages.push({id:'edicao-manual',order:3,filename:'pagina-edicao-manual.jpg',text:'Texto corrigido manualmente deve ser mantido.\\n\\nO compro-\\nmisso está registrado.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual',ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'old',bbox:{x0:100,y0:200,x1:1600,y1:300},text:'Texto antigo do OCR.'}]}});p.pages.push({id:'duas-colunas',order:4,filename:'zzzz-duas-colunas.jpg',text:'CAPÍTULO 2\nColuna esquerda primeiro parágrafo.\nColuna esquerda segundo parágrafo.\nColuna direita primeiro parágrafo.\nColuna direita segundo parágrafo.\nLegenda manual da coluna esquerda.\n42',printedPage:'',chapter:'Capítulo 2',editorialRoles:[{key:'5:Legenda manual da coluna esquerda.',role:'folio'}],ocrLayout:{source:'tesseract-blocks',imageWidth:1800,imageHeight:1200,paragraphs:[{id:'chapter-title',bbox:{x0:550,y0:50,x1:1250,y1:110},text:'CAPÍTULO 2'},{id:'left-1',bbox:{x0:120,y0:200,x1:780,y1:350},text:'Coluna esquerda primeiro parágrafo.'},{id:'left-2',bbox:{x0:120,y0:400,x1:780,y1:550},text:'Coluna esquerda segundo parágrafo.'},{id:'right-1',bbox:{x0:1000,y0:200,x1:1660,y1:350},text:'Coluna direita primeiro parágrafo.'},{id:'right-2',bbox:{x0:1000,y0:400,x1:1660,y1:550},text:'Coluna direita segundo parágrafo.'},{id:'manual-caption',bbox:{x0:120,y0:590,x1:780,y1:640},text:'Legenda manual da coluna esquerda.'},{id:'folio',bbox:{x0:860,y0:1100,x1:940,y1:1140},text:'42'}]}});p.pages.push({id:'capitulo-1-retorno',order:5,filename:'zzzzz-retorno-capitulo-1.txt',text:'Retorno ao capítulo um.',printedPage:'',chapter:'Capítulo 1',chapterSource:'manual'});store.put(p)};q.onerror=()=>no(q.error);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)});db.close()});
   await page.reload({waitUntil:'networkidle'});
   await page.locator('.project-card').filter({hasText:'TESTE AUTOMATIZADO VERO'}).click();
   await page.locator('#sortPagesButton').click();
@@ -441,7 +370,7 @@ try {
   if (!epubOutput.chapter.includes('<h2 class="edition-heading editorial-heading">Três</h2>') || !epubOutput.chapter.includes('<p class="editorial-folio">97</p>')) throw new Error('A página de uma coluna não preservou o título curto centralizado ou o fólio.');
   if (epubOutput.chapter.includes('E.L.A.S.') || epubOutput.chapter.includes('TANA FRENCH') || epubOutput.chapter.includes('Captura 3')) throw new Error('O logotipo ou o marcador de captura foi exportado como texto corrido.');
   if (/<h1>/.test(epubOutput.chapters.at(-1))) throw new Error('Uma página sem capítulo explícito recebeu um cabeçalho artificial no EPUB.');
-  if (!epubOutput.chapter.includes('<p>Texto corrigido manualmente deve ser mantido.</p>') || epubOutput.chapter.includes('Texto antigo do OCR.')) {
+  if (!epubOutput.chapter.includes('<p>Texto corrigido manualmente deve ser mantido.</p>') || !epubOutput.chapter.includes('<p>O compromisso está registrado.</p>') || epubOutput.chapter.includes('Texto antigo do OCR.')) {
     throw new Error('A exportação usou dados geométricos desatualizados e ignorou a transcrição editada.');
   }
   const editorialSequence = [
