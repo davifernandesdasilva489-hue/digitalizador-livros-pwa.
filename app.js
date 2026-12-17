@@ -831,9 +831,9 @@
       const controls=document.createElement('div');controls.className='visual-region-controls';controls.append(select,actions);
       row.append(preview,copy,controls);list.appendChild(row);
       cropVisualRegionBlob(page,region).then(blob=>{
-        if(!list.isConnected||!list.querySelector('[data-region-card="'+CSS.escape(region.id)+'"]'))return;
+        if(!image.isConnected)return;
         const url=URL.createObjectURL(blob);state.visualPreviewUrls.set(visualPreviewKey(page,region),url);image.src=url;placeholder.remove();
-      }).catch(()=>{placeholder.textContent='Prévia indisponível';});
+      }).catch(error=>{placeholder.textContent='Prévia indisponível: '+String(error?.message||error).slice(0,100);});
     });
     renderPageLayout(page);
   }
