@@ -1,4 +1,12 @@
-# Digitalizador de Livros — beta 0.4.17
+# Digitalizador de Livros — beta 0.4.18
+
+## Classificação visual automática — beta 0.4.18
+- Regiões detectadas por contraste são classificadas automaticamente como elementos gráficos quando correspondem ao tipo sugerido pelo detector.
+- Títulos curtos identificados pela geometria são classificados como títulos editoriais.
+- Cabeçalhos/logotipos identificados no topo são ignorados no texto corrido, preservando a fotografia original.
+- As decisões automáticas são registradas no projeto e exibidas no painel; regiões desenhadas/divididas manualmente continuam exigindo decisão explícita.
+- A exportação EPUB/PDF aplica as sugestões pendentes reconhecidas antes de validar se ainda há regiões que exigem revisão manual.
+
 
 Aplicativo web instalável para Android, com interface em português e visual escuro. Esta versão inicial oferece criação de projetos, importação de fotos, conversão de páginas de PDF em imagens, OCR em português no navegador com pré-processamento leve da imagem, comparação adaptativa de segmentação e sinalização de palavras com baixa confiança, análise geométrica de regiões/parágrafos/linhas com coordenadas, edição por página, organização por capítulo, exportação EPUB, impressão em PDF, backup local e revisão ortográfica opcional com o VERO pt-BR.
 
