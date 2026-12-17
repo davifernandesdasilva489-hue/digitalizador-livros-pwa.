@@ -556,13 +556,41 @@ $('visualRegionList').addEventListener('click',event=>{
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
       const pixels = image.data;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const gray = pixels[i] * 0.299 + pixels[i+1] * 0.587 + pixels[i+2] * 0.114;
-        const enhanced = Math.max(0, Math.min(255, (gray - 128) * 1.12 + 128));
+      const gray = new Uint8Array(canvas.width * canvas.height);
+      for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
+        const value = Math.round(pixels[i] * 0.299 + pixels[i+1] * 0.587 + pixels[i+2] * 0.114);
+        gray[p] = value;
+        const enhanced = Math.max(0, Math.min(255, (value - 128) * 1.12 + 128));
         pixels[i] = pixels[i+1] = pixels[i+2] = enhanced;
       }
       context.putImageData(image, 0, 0);
-      return canvas;
+
+      // A segunda imagem reduz sombras e variações locais de iluminação sem
+      // modificar a fotografia original armazenada no projeto.
+      const width=canvas.width,height=canvas.height,stride=width+1;
+      const integral=new Float64Array((width+1)*(height+1));
+      for(let y=1;y<=height;y++){
+        let row=0;const src=(y-1)*width,dst=y*stride,above=(y-1)*stride;
+        for(let x=1;x<=width;x++){row+=gray[src+x-1];integral[dst+x]=integral[above+x]+row;}
+      }
+      const radius=Math.max(8,Math.round(Math.min(width,height)*.02)),offset=16;
+      const adaptiveCanvas=document.createElement('canvas');
+      adaptiveCanvas.width=width;adaptiveCanvas.height=height;
+      const adaptiveContext=adaptiveCanvas.getContext('2d');
+      const adaptive=adaptiveContext.createImageData(width,height),out=adaptive.data;
+      for(let y=0;y<height;y++){
+        const y0=Math.max(0,y-radius),y1=Math.min(height-1,y+radius),top=y0*stride,bottom=(y1+1)*stride;
+        const row=y*width;
+        for(let x=0;x<width;x++){
+          const x0=Math.max(0,x-radius),x1=Math.min(width-1,x+radius);
+          const sum=integral[bottom+x1+1]-integral[top+x1+1]-integral[bottom+x0]+integral[top+x0];
+          const mean=sum/((x1-x0+1)*(y1-y0+1));
+          const value=gray[row+x]>mean-offset?255:0,p=(row+x)*4;
+          out[p]=out[p+1]=out[p+2]=value;out[p+3]=255;
+        }
+      }
+      adaptiveContext.putImageData(adaptive,0,0);
+      return {contrast:canvas,adaptive:adaptiveCanvas};
     } finally {
       if (bitmap) bitmap.close();
     }
@@ -1266,30 +1294,43 @@ $('visualRegionList').addEventListener('click',event=>{
       .map(word => ({text:String(word.text).slice(0,60), confidence:word.confidence}));
   }
   async function recognizeWithContext(worker, blob) {
-    let input = blob;
-    try { input = await prepareImageForOcr(blob); } catch (_) { /* Usa a imagem original se o pré-processamento não estiver disponível. */ }
+    let variants=null;
+    try { variants=await prepareImageForOcr(blob); } catch (_) { /* Usa a fotografia original se o pré-processamento falhar. */ }
+    const primary=variants?.contrast||blob;
+    let selectedInput=primary,selectedMode=variants?'contrast':'original';
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
-    const first = await worker.recognize(input, {}, {blocks:true});
-    let chosen = first;
-    let passes = 1;
-    const firstConfidence=Number(first.data.confidence)||0;
-    const firstWords=words(first.data.text||'');
-    // A confiança pode ficar alta mesmo quando uma foto curva perde linhas inteiras.
-    // Faz uma segunda leitura quando o primeiro passe não é quase perfeito e compara
-    // também a cobertura textual, sem aceitar uma alternativa com confiança muito baixa.
-    if (firstConfidence < 96) {
-      await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
-      const second = await worker.recognize(input, {}, {blocks:true});
-      passes = 2;
-      const secondConfidence=Number(second.data.confidence)||0;
-      const secondWords=words(second.data.text||'');
-      const coverageGain=secondWords>=Math.max(firstWords+12,Math.ceil(firstWords*1.18))&&secondConfidence>=75;
-      const confidenceGain=secondConfidence>firstConfidence+2;
-      if (coverageGain||confidenceGain) chosen = second;
+    const first=await worker.recognize(primary,{}, {blocks:true});
+    let chosen=first,passes=1;
+    let chosenConfidence=Number(first.data.confidence)||0;
+    let chosenWords=words(first.data.text||'');
+    // Uma confiança alta não significa que todas as linhas foram lidas. Compara
+    // uma segunda imagem com compensação local de sombra e prioriza cobertura
+    // adicional quando a confiança permanece próxima da leitura original.
+    if(variants?.adaptive&&chosenConfidence<98){
+      const adaptive=await worker.recognize(variants.adaptive,{}, {blocks:true});
+      passes++;
+      const confidence=Number(adaptive.data.confidence)||0,wordCount=words(adaptive.data.text||'');
+      const coverageGain=wordCount>=chosenWords+8&&confidence>=chosenConfidence-4&&confidence>=82;
+      const qualityGain=confidence>=chosenConfidence+1.5&&wordCount>=Math.ceil(chosenWords*.92);
+      if(coverageGain||qualityGain){
+        chosen=adaptive;chosenConfidence=confidence;chosenWords=wordCount;
+        selectedInput=variants.adaptive;selectedMode='adaptive-local';
+      }
     }
-    const segmentation = chosen === first ? '4' : '6';
+    // Só tenta outro modo de segmentação quando ainda há sinais de perda ou
+    // incerteza. O ganho de palavras precisa ser relevante para não preferir ruído.
+    if(chosenConfidence<92){
+      await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+      const second=await worker.recognize(selectedInput,{}, {blocks:true});
+      passes++;
+      const confidence=Number(second.data.confidence)||0,wordCount=words(second.data.text||'');
+      const coverageGain=wordCount>=chosenWords+12&&wordCount>=Math.ceil(chosenWords*1.12)&&confidence>=chosenConfidence-5&&confidence>=78;
+      const qualityGain=confidence>=chosenConfidence+2&&wordCount>=Math.ceil(chosenWords*.92);
+      if(coverageGain||qualityGain){chosen=second;chosenConfidence=confidence;chosenWords=wordCount;}
+    }
+    const segmentation=chosen===first||selectedMode==='adaptive-local'&&passes===2?'4':'6';
     await worker.setParameters({tessedit_pageseg_mode:'4',preserve_interword_spaces:'1'});
-    return {data:chosen.data, passes, segmentation};
+    return {data:chosen.data,passes,segmentation,preprocessing:selectedMode};
   }
   async function runOcr() {
     const pending = pageOrder(state.activeProject).filter(p=>p.imageBlob && !p.text.trim());
@@ -1308,6 +1349,7 @@ $('visualRegionList').addEventListener('click',event=>{
         page.ocrConfidence = result.data.confidence ?? null;
         page.ocrPasses = result.passes;
         page.ocrSegmentation = result.segmentation;
+        page.ocrPreprocessing = result.preprocessing || 'original';
         page.ocrLowConfidenceWords = lowConfidenceWords(result.data);
         const dimensions=await createImageBitmap(page.imageBlob).then(bitmap=>{const d={width:bitmap.width,height:bitmap.height};bitmap.close();return d;}).catch(()=>({width:null,height:null}));
         page.ocrLayout=normalizeOcrLayout(result.data,dimensions.width,dimensions.height);
