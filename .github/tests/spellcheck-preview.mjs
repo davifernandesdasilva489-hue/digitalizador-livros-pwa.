@@ -257,6 +257,8 @@ try {
   await page.mouse.down();
   await page.mouse.move(rightEdgeX-18,middleY,{steps:5});
   await page.mouse.up();
+  const dragHandle=await page.locator('#visualRegionEditorCanvas').getAttribute('data-last-handle');
+  if(!['e','ne','se'].includes(dragHandle))throw new Error('O toque não selecionou a alça direita do recorte: '+dragHandle);
   await page.locator('#saveVisualRegionButton').click();
   await page.locator('#visualRegionEditorDialog').waitFor({state:'hidden'});
   const adjustedRegion=await page.evaluate(async id=>{
