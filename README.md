@@ -1,4 +1,12 @@
-# Digitalizador de Livros — beta 0.4.19
+# Digitalizador de Livros — beta 0.4.20
+## Continuidade textual e limpeza de artefatos OCR — beta 0.4.20
+- Recompõe palavras quebradas por hífen no fim de linha ou na separação da fotografia, usando o dicionário VERO pt-BR e sugestões limitadas a uma única substituição de caractere.
+- Reúne blocos que continuam uma frase na fotografia seguinte quando a página anterior termina sem pontuação e o próximo bloco começa em minúscula.
+- Remove letras isoladas, fragmentos OCR curtos, cabeçalhos correntes e fólios impressos do conteúdo exportado, sem alterar a imagem original.
+- Evita exportar recortes gráficos pequenos ou sobrepostos ao texto OCR como figuras duplicadas; preserva decisões manuais de manter uma imagem e não filtra recortes quando faltam dimensões confiáveis da página.
+- Impede que falas curtas com aspas e pontuação sejam classificadas automaticamente como títulos.
+- Testes E2E cobrem artefatos isolados, cabeçalho/fólios, hifenização corrigida, continuidade entre páginas e diálogo preservado como parágrafo, em EPUB e PDF.
+
 ## Numeração impressa removida — beta 0.4.19
 - Números de página das fotografias são removidos da exportação EPUB e PDF, quer apareçam como texto OCR, quer sejam encontrados como recortes pequenos no centro do rodapé.
 - A referência à página original continua disponível nos metadados internos e no painel do projeto, mas não é impressa no conteúdo exportado.
