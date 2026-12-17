@@ -1231,7 +1231,7 @@ $('visualRegionList').addEventListener('click',event=>{
     const center=(b.x0+b.x1)/2;
     return b.y0/height>=.82&&(b.x1-b.x0)/width<=.16&&Math.abs(center-width/2)<=width*.18;
   }
-  function pageExportBlocks(page){
+  function pageExportBlocks(page,options={}){
     const paragraphs=pageExportParagraphs(page),layout=page&&page.ocrLayout&&page.ocrLayout.paragraphs||[];
     const detected=layout.filter(item=>validRegionBox(item.bbox,page.ocrLayout.imageWidth||Infinity,page.ocrLayout.imageHeight||Infinity)&&!/^Captura\s+\d+$/iu.test(String(item.text||'').trim()));
     const useGeometry=detected.length===paragraphs.length&&comparableParagraphText(detected.map(item=>item.text).join(' '))===comparableParagraphText(paragraphs.join(' '));
@@ -1250,7 +1250,7 @@ $('visualRegionList').addEventListener('click',event=>{
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
     // Printed folios never enter EPUB/PDF body content.
-    const bodyBlocks=blocks.filter(block=>!isPrintedFolioTextBlock(block,page));
+    const bodyBlocks=options.excludePrintedFolios?blocks.filter(block=>!isPrintedFolioTextBlock(block,page)):blocks.slice();
     const regions=page.visualRegions||[];
     regions.forEach(region=>{
       if(isPrintedFolioRegion(page,region)){
@@ -1468,7 +1468,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(autoClassifiedPages)await saveProject();
     const graphicCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(region=>region.kind==='graphic').length,0);
     const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
-    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page,{excludePrintedFolios:true}).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Abra cada recorte, confira a prévia e escolha imagem, título, texto ou ignorar antes de exportar.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do EPUB. Continuar?'))return;
     setBusy(true);
@@ -1483,7 +1483,7 @@ $('visualRegionList').addEventListener('click',event=>{
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],filename='chapter-'+(g+1)+'.xhtml',id='chapter'+(g+1),contentParts=[];
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page);
+          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text'){
@@ -1524,7 +1524,7 @@ $('visualRegionList').addEventListener('click',event=>{
     const project=state.activeProject;
     if(!project||!project.pages||!project.pages.length)return showMessage('Livro sem páginas','Adicione páginas antes de preparar o PDF.');
     const pages=pageOrder(project);const autoClassifiedPages=autoClassifyProjectVisuals(project);if(autoClassifiedPages)await saveProject();const reviewCount=pages.reduce((total,page)=>total+(page.visualRegions||[]).filter(visualRegionNeedsReview).length,0);
-    const emptyCount=pages.filter(page=>!pageExportBlocks(page).length).length;
+    const emptyCount=pages.filter(page=>!pageExportBlocks(page,{excludePrintedFolios:true}).length).length;
     if(reviewCount)return showMessage('Revisão visual pendente',reviewCount+' região(ões) ainda aguardam uma decisão. Confira os recortes e classifique cada região antes de preparar o PDF.');
     if(emptyCount&&!confirm(emptyCount+' página(s) não têm texto nem elemento gráfico aprovado e ficarão fora do PDF. Continuar?'))return;
     setBusy(true);
@@ -1534,7 +1534,7 @@ $('visualRegionList').addEventListener('click',event=>{
       for(let g=0;g<built.groups.length;g++){
         const group=built.groups[g],parts=[];
         for(let p=0;p<group.pages.length;p++){
-          const page=group.pages[p],blocks=pageExportBlocks(page);
+          const page=group.pages[p],blocks=pageExportBlocks(page,{excludePrintedFolios:true});
           for(let b=0;b<blocks.length;b++){
             const block=blocks[b];
             if(block.type==='text')parts.push(renderEditorialTextBlock(block,esc));
