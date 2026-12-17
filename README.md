@@ -3,7 +3,7 @@
 - Números de página das fotografias são removidos da exportação EPUB e PDF, quer apareçam como texto OCR, quer sejam encontrados como recortes pequenos no centro do rodapé.
 - A referência à página original continua disponível nos metadados internos e no painel do projeto, mas não é impressa no conteúdo exportado.
 - A exportação mantém títulos e elementos gráficos não relacionados com fólio.
-- Testes E2E verificam que os números impressos 97 e 42 não aparecem no EPUB nem no HTML de impressão PDF.
+- Testes E2E verificam que os números impressos 97, 98 e 42 não aparecem no EPUB nem no HTML de impressão PDF.
 
 
 ## Classificação visual automática — beta 0.4.19
