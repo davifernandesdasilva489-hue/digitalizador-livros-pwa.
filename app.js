@@ -605,8 +605,9 @@
     return {x:Math.max(0,Math.min(view.width,(event.clientX-rect.left)/rect.width*view.width)),y:Math.max(0,Math.min(view.height,(event.clientY-rect.top)/rect.height*view.height))};
   }
   async function finishVisualRegionEdit(page){
-    state.visualEditMode=null;state.visualEditRegionId=null;state.visualDraft=null;
+    const mode=state.visualEditMode;state.visualEditMode=null;state.visualEditRegionId=null;state.visualDraft=null;
     await saveProject();renderVisualRegionPanel(page);renderPageLayout(page);
+    showToast(mode==='draw'?'Recorte manual salvo para revisão.':'Ajuste do recorte salvo.');
   }
   function bindVisualOverlay(){
     const overlay=$('pageLayoutOverlay');
