@@ -256,7 +256,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(handleBox.x+handleBox.width/2+18,handleBox.y+handleBox.height/2+14,{steps:3});
   await page.mouse.up();
-  await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('Tratamento')||document.querySelector('#toast')?.textContent.includes('salvo'));
+  await page.waitForFunction(()=>document.querySelectorAll('#pageLayoutOverlay [data-region-handle]').length===0);
   await page.locator('#addVisualRegionButton').click();
   const stageBox=await page.locator('#pageLayoutOverlay').boundingBox();
   await page.mouse.move(stageBox.x+stageBox.width*.18,stageBox.y+stageBox.height*.18);
