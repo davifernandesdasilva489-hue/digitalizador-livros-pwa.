@@ -46,7 +46,7 @@ try {
   page.on('console', message => { if (message.type() === 'error') consoleMessages.push(message.text()); });
   page.on('dialog', async dialog => {
     browserDialogs.push({ type: dialog.type(), message: dialog.message() });
-    await dialog.accept();
+    await dialog.accept(dialog.type()==='prompt'?'V':undefined);
   });
 
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
@@ -248,6 +248,11 @@ try {
   await page.locator('#visualRegionList button[data-visual-action="zoom"]').first().click();
   await page.locator('#visualCropZoomDialog').waitFor({state:'visible'});
   await page.locator('#closeVisualCropZoom').click();
+  const beforeSplit=await page.locator('#visualRegionList [data-region-card]').count();
+  await page.locator('#visualRegionList button[data-visual-action="split"]').first().click();
+  await page.waitForFunction(count=>document.querySelectorAll('#visualRegionList [data-region-card]').length===count+1,beforeSplit);
+  await page.locator('#visualRegionList button[data-visual-action="remove"]').last().click();
+  await page.waitForFunction(count=>document.querySelectorAll('#visualRegionList [data-region-card]').length===count,beforeSplit+1);
   await page.locator('#visualRegionList button[data-visual-action="edit"]').first().click();
   const handle=page.locator('#pageLayoutOverlay [data-region-handle="se"]').first();
   await handle.waitFor({state:'visible'});
