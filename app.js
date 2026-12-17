@@ -1420,6 +1420,19 @@ $('visualRegionList').addEventListener('click',event=>{
     }finally{bitmap.close();}
   }
 
+  function editDistanceAtMostOne(a,b){
+    a=String(a||'').toLocaleLowerCase('pt-BR');b=String(b||'').toLocaleLowerCase('pt-BR');
+    if(Math.abs(a.length-b.length)>1)return false;
+    let i=0,j=0,differences=0;
+    while(i<a.length&&j<b.length){
+      if(a[i]===b[j]){i++;j++;continue;}
+      if(++differences>1)return false;
+      if(a.length>b.length)i++;
+      else if(b.length>a.length)j++;
+      else{i++;j++;}
+    }
+    return differences+(i<a.length||j<b.length?1:0)<=1;
+  }
   async function autoRepairLineEndHyphenation(text){
     const source=String(text||''),pattern=/([\p{L}]{2,})-[ \t]*(?:\r?\n[ \t]*|[ \t]+)([\p{L}]{2,})/gu;
     if(!pattern.test(source))return {text:source,repairs:[]};
@@ -1429,9 +1442,15 @@ $('visualRegionList').addEventListener('click',event=>{
     const repaired=source.replace(pattern,(match,left,right)=>{
       const normalizedRight=right.charAt(0).toLocaleLowerCase('pt-BR')+right.slice(1);
       const joined=left+normalizedRight,hyphenated=left+'-'+right;
-      if(dictionary.check(joined)&&!dictionary.check(hyphenated)){
-        repairs.push({type:'line-end-hyphenation',from:match,to:joined});
-        return joined;
+      let candidate=joined;
+      if(!dictionary.check(candidate)&&typeof dictionary.suggest==='function'){
+        const suggestions=dictionary.suggest(candidate)||[];
+        const safeSuggestion=suggestions.find(value=>editDistanceAtMostOne(candidate,value)&&dictionary.check(value));
+        if(safeSuggestion)candidate=safeSuggestion;
+      }
+      if(dictionary.check(candidate)&&!dictionary.check(hyphenated)){
+        repairs.push({type:'line-end-hyphenation',from:match,to:candidate});
+        return candidate;
       }
       return match;
     });
