@@ -1309,7 +1309,8 @@ $('visualRegionList').addEventListener('click',event=>{
   function isInsignificantVisualFragment(page,region){
     if(!page||!region?.bbox||region.source!=='contrast-region')return false;
     if(region.classificationMode==='manual'&&region.reviewedAt&&region.kind==='graphic')return false;
-    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||1,height=Number(layout.imageHeight)||1,b=region.bbox;
+    const layout=page.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=region.bbox;
+    if(!(width>0&&height>0))return false;
     const bw=Math.max(0,b.x1-b.x0),bh=Math.max(0,b.y1-b.y0),areaRatio=(bw*bh)/(width*height);
     const widthRatio=bw/width,heightRatio=bh/height;
     const tiny=areaRatio<.004&&widthRatio<.12&&heightRatio<.14;
