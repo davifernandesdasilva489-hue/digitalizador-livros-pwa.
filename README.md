@@ -1,3 +1,9 @@
+# Digitalizador de Livros — beta 0.4.23
+## Falas no topo e diálogos não são cabeçalhos — beta 0.4.23
+- Evita converter parágrafos curtos no topo da página em logotipos/cabeçalhos gráficos, exigindo texto claramente em caixa alta.
+- Evita classificar falas centralizadas como títulos e reclassifica regiões antigas de diálogo para o fluxo de texto.
+- Inclui regressões para falas no topo, diálogos curtos centralizados e preservação de logotipo/título real.
+
 # Digitalizador de Livros — beta 0.4.22
 ## Faixas de digitalização nas bordas — beta 0.4.22
 - Descarta faixas muito alongadas e estreitas que encostam na borda da fotografia, evitando que lombadas e resíduos de captura sejam exportados como ilustrações.
