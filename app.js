@@ -262,7 +262,7 @@
     $('pageStatus').textContent = page.reviewed ? 'Conferida manualmente' : page.text ? 'Revisar' : 'Pendente';
     $('pageStatus').className = `status-badge ${page.reviewed ? 'status-reviewed' : page.text ? 'status-ocr' : 'status-pending'}`;
     const img = $('pagePreview');
-    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>renderPageLayout(page); img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
+    if (page.imageBlob) { if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl); const url = URL.createObjectURL(page.imageBlob); img.dataset.objectUrl = url; img.onload=()=>{renderPageLayout(page);renderVisualRegionPanel(page);}; img.src = url; img.classList.add('visible'); $('imagePlaceholder').classList.add('hidden'); }
     else { img.classList.remove('visible'); $('imagePlaceholder').classList.remove('hidden'); }
     renderPageLayout(page);
     renderVisualRegionPanel(page);
