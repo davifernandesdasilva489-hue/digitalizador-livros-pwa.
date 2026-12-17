@@ -100,11 +100,16 @@
                 <label>Capítulo / seção<input id="chapterInput" type="text" placeholder="Ex.: Três"></label>
               </div>
               <div class="image-preview-wrap"><div id="pageImageStage" class="page-image-stage"><img id="pagePreview" alt="Imagem da página selecionada"><svg id="pageLayoutOverlay" class="page-layout-overlay" aria-hidden="true"></svg></div><span id="imagePlaceholder" class="image-placeholder">Prévia da página</span></div>
-              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option><option value="visuals">Elementos gráficos</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">As caixas mostram a geometria do OCR e as regiões visuais candidatas. A classificação é uma sugestão; revise antes de exportar.</p></div>
+              <div id="pageLayoutPanel" class="page-layout-panel hidden"><div class="page-layout-heading"><strong>Estrutura de texto detectada</strong><label for="layoutLayerSelect">Exibir<select id="layoutLayerSelect"><option value="blocks">Regiões</option><option value="paragraphs">Parágrafos</option><option value="lines">Linhas</option><option value="visuals">Elementos gráficos</option><option value="editorial">Estrutura editorial</option></select></label></div><p id="layoutSummary" class="page-layout-summary"></p><p class="micro-note">As caixas mostram a geometria do OCR e as regiões visuais candidatas. A classificação é uma sugestão; revise antes de exportar.</p></div>
               <div id="visualRegionPanel" class="visual-region-panel hidden"><div class="visual-region-topline"><div><strong>Elementos visuais da edição</strong><p id="visualRegionSummary" class="visual-region-summary"></p></div><button id="detectVisualRegionsButton" class="button button-outline button-small" type="button">Detectar nesta página</button></div><div id="visualRegionList" class="visual-region-list"></div><p class="micro-note">Cada sugestão precisa ser ampliada e classificada. Você pode mover ou redimensionar o recorte, adicionar uma região que faltou ou dividir uma região que reuniu elementos diferentes. A exportação fica bloqueada enquanto houver decisões pendentes.</p></div>
               <div id="visualPreservationPanel" class="visual-preservation-panel hidden"><div class="visual-preservation-icon">▧</div><div><strong>Fotografia original como referência</strong><p id="visualPreservationStatus"></p></div></div>
               <div class="text-editor-head"><label for="pageTextInput">Texto reconhecido</label><span id="wordCount">0 palavras</span></div>
               <textarea id="pageTextInput" rows="13" placeholder="O texto reconhecido aparecerá aqui. Você também pode digitá-lo ou corrigir a transcrição manualmente."></textarea>
+              <div id="editorialStructurePanel" class="editorial-structure-panel hidden">
+                <div class="editorial-structure-heading"><div><strong>Estrutura editorial sugerida</strong><p id="editorialStructureSummary"></p></div></div>
+                <div id="editorialStructureList" class="editorial-structure-list"></div>
+                <p class="micro-note">Títulos, legendas, cabeçalhos, números impressos e separadores são sugestões baseadas na posição dos blocos. Nada é removido: confira a fotografia e ajuste a classificação antes de exportar.</p>
+              </div>
               <div id="autoCheckPanel" class="auto-check-panel hidden" aria-live="polite"><strong>Conferência automática</strong><p id="autoCheckStatus"></p><ul id="autoCheckIssues"></ul><small>O sistema verifica dados e sinais de possível problema. A conferência automática não substitui a comparação visual com a fotografia.</small></div>
               <div id="pageWarnings" class="warning-list hidden"></div>
               <div id="ocrQualityPanel" class="ocr-quality-panel hidden" aria-live="polite">
@@ -153,7 +158,7 @@
       </section>
     </main>
 
-    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.14</span><span>Processamento local · sem conta</span></footer>
+    <footer class="app-footer"><span>Digitalizador de Livros · beta 0.4.15</span><span>Processamento local · sem conta</span></footer>
   </div>
 
   <dialog id="newProjectDialog" class="modal">
