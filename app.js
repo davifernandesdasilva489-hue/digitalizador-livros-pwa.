@@ -1108,10 +1108,28 @@ $('visualRegionList').addEventListener('click',event=>{
     return /^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)
       ||/^\*\s*[oO·•]\s+[oO·•]$/u.test(text);
   }
-  function inferEditorialRole(block,page,typicalHeight) {
+  function isChapterOpeningNumber(block,index,blocks,page){
+    const text=String(block?.text||'').trim();
+    if(!/^[1-9]\d?$/u.test(text))return false;
+    const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
+    if(b&&width>0&&height>0){
+      const center=(b.x0+b.x1)/2,boxWidth=b.x1-b.x0;
+      const centered=Math.abs(center-width/2)<=width*.16;
+      // Um algarismo isolado, centralizado no terço superior, é um marcador editorial provável.
+      // Fólios continuam sendo decididos pela posição inferior da página.
+      return b.y0/height>=.08&&b.y0/height<=.38&&boxWidth<=width*.18&&centered;
+    }
+    // Em projetos antigos sem geometria, só preserva o número inicial quando há título curto logo depois.
+    const next=String(blocks?.[index+1]?.text||'').trim();
+    const titleLike=next.length>0&&next.length<=60&&/^\p{Lu}/u.test(next)
+      &&!/[.!?…,:;]/u.test(next)&&(next.match(/\S+/gu)||[]).length<=6;
+    return index<=1&&titleLike;
+  }
+  function inferEditorialRole(block,page,typicalHeight,index=0,blocks=[]) {
     const text=String(block.text||'').trim(),box=block.bbox,layout=page&&page.ocrLayout;
     const width=Number(layout&&layout.imageWidth),height=Number(layout&&layout.imageHeight);
     if(isOcrSceneDividerText(text))return {role:'scene-divider',reason:'Separador editorial reconhecido, inclusive com ruído de OCR.'};
+    if(isChapterOpeningNumber(block,index,blocks,page))return {role:'heading',reason:'Número isolado centralizado na região superior: provável abertura de capítulo.'};
     if(!text||!box||!width||!height)return {role:'body',reason:''};
     const boxWidth=box.x1-box.x0,boxHeight=box.y1-box.y0,center=(box.x0+box.x1)/2;
     const centered=Math.abs(center-width/2)<=width*.17;
@@ -1143,14 +1161,14 @@ $('visualRegionList').addEventListener('click',event=>{
     if(nearGraphic)return {role:'caption',reason:'Texto curto logo abaixo de uma imagem aprovada.'};
     return {role:'body',reason:''};
   }
-  function editorialRoleInfo(block,page,typicalHeight) {
+  function editorialRoleInfo(block,page,typicalHeight,index=0,blocks=[]) {
     const key=block.roleKey||editorialRoleKey(block.text,block.index,block.sourceId);
     const legacyKey=legacyEditorialRoleKey(block.text,block.index);
     const roles=page.editorialRoles||[];
     const saved=roles.find(item=>item&&item.key===key&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role))
       ||roles.find(item=>item&&item.key===legacyKey&&Object.prototype.hasOwnProperty.call(EDITORIAL_ROLE_LABELS,item.role));
     if(saved)return {role:saved.role,source:'manual',reason:'Classificação definida manualmente.'};
-    const inferred=inferEditorialRole(block,page,typicalHeight);
+    const inferred=inferEditorialRole(block,page,typicalHeight,index,blocks);
     return {role:inferred.role,source:'automatic',reason:inferred.reason};
   }
   function sortBlocksByVerticalPosition(items) {
@@ -1250,18 +1268,20 @@ $('visualRegionList').addEventListener('click',event=>{
     return '.editorial-heading{break-after:avoid-page;page-break-after:avoid}.editorial-caption{font-size:.88em;font-style:italic;text-align:center;text-indent:0;margin:.35em auto 1em;max-width:85%}.editorial-running-header{font-size:.72em;text-align:center;text-indent:0;margin:0 0 .65em;color:#555}.editorial-folio{font-size:.78em;text-align:center;text-indent:0;margin:1.4em 0 0;color:#555}.editorial-scene-divider{text-align:center;text-indent:0;letter-spacing:.18em;margin:1.4em 0}';
   }
 
-  function isPrintedFolioTextBlock(block,page,index=0,total=1){
+  function isPrintedFolioTextBlock(block,page,index=0,total=1,blocks=[]){
     const text=String(block?.text||'').trim();
     if(block?.role==='folio')return true;
     const printedPage=String(page?.printedPage||'').trim();
     if(printedPage&&text===printedPage)return true;
     if(!/^\d{1,4}$/u.test(text))return false;
+    if(isChapterOpeningNumber(block,index,blocks,page))return false;
     const layout=page?.ocrLayout||{},width=Number(layout.imageWidth)||0,height=Number(layout.imageHeight)||0,b=block?.bbox;
     if(b&&width&&height){
       const center=(b.x0+b.x1)/2;
-      if(b.y0/height>=.72&&(b.x1-b.x0)/width<=.2&&Math.abs(center-width/2)<=width*.22)return true;
+      // Com geometria disponível, só descarta números que realmente estão no rodapé.
+      return b.y0/height>=.72&&(b.x1-b.x0)/width<=.2&&Math.abs(center-width/2)<=width*.22;
     }
-    // Legacy OCR sometimes stores the page number without usable coordinates.
+    // Sem coordenadas, mantém a heurística antiga para fólios de projetos legados.
     return index<=1||index>=total-3;
   }
   function isRunningHeaderTextBlock(block,index,blocks,page){
@@ -1278,6 +1298,8 @@ $('visualRegionList').addEventListener('click',event=>{
   function isLikelyOcrNoiseFragment(value,commonShortWords){
     const raw=String(value||'').trim();
     if(!raw||raw.length>24||isOcrSceneDividerText(raw))return false;
+    // Algarismos isolados de 1 a 99 podem ser números de abertura de capítulo; a geometria decide depois se são fólios.
+    if(/^[1-9]\d?$/u.test(raw))return false;
     const tokens=raw.toLocaleLowerCase('pt-BR').match(/[\p{L}\p{N}]+/gu)||[];
     if(!tokens.length)return raw.length<=3;
     // These exact short groups were observed as isolated OCR artefacts in the uploaded edition.
@@ -1408,15 +1430,15 @@ $('visualRegionList').addEventListener('click',event=>{
         isLast:index===paragraphs.length-1
       };
     });
-    blocks.forEach(block=>{
-      const info=editorialRoleInfo(block,page,typicalHeight);
+    blocks.forEach((block,index)=>{
+      const info=editorialRoleInfo(block,page,typicalHeight,index,blocks);
       block.role=info.role;block.roleSource=info.source;block.roleReason=info.reason;
     });
     // Header/folio furniture and printed page numbers do not belong to the book body.
     const bodyBlocks=blocks.filter((block,index)=>{
       if(isRunningHeaderTextBlock(block,index,blocks,page))return false;
       if(block.role==='running-header')return false;
-      return !(options.excludePrintedFolios&&isPrintedFolioTextBlock(block,page,index,blocks.length));
+      return !(options.excludePrintedFolios&&isPrintedFolioTextBlock(block,page,index,blocks.length,blocks));
     });
     const regions=page.visualRegions||[],acceptedGraphics=[];
     regions.forEach(region=>{
