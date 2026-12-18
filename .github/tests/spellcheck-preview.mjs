@@ -521,7 +521,7 @@ try {
       hasEditorialRole: (project?.pages.find(item=>item.id==='duas-colunas')?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key==='block:manual-caption')
     };
   });
-  if (restoredProject.pageCount !== 8 || !restoredProject.hasImage || !restoredProject.hasRecognizedText || !restoredProject.hasEditorialRole) {
+  if (restoredProject.pageCount !== 9 || !restoredProject.hasImage || !restoredProject.hasRecognizedText || !restoredProject.hasEditorialRole) {
     throw new Error('A restauração não recuperou imagens e transcrições: ' + JSON.stringify(restoredProject));
   }
   console.log('PASS: backup JSON restaurou o projeto como cópia, preservando imagens e texto reconhecido.');
