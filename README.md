@@ -1,3 +1,10 @@
+# Digitalizador de Livros — beta 0.4.24
+## Fragmentos de OCR e separadores editoriais — beta 0.4.24
+- Remove resíduos curtos de OCR, incluindo letras/símbolos espúrios, sequências alfanuméricas e grupos de tokens sem correspondência no dicionário pt-BR.
+- Preserva palavras curtas comuns e normaliza separadores de cena reconhecidos como `*o o` para um ornamento tipográfico.
+- Mantém logotipos já classificados como cabeçalho na camada gráfica mesmo quando o OCR produz letras decorativas ilegíveis.
+- Amplia a regressão automatizada para resíduos encontrados no PDF real.
+
 # Digitalizador de Livros — beta 0.4.23
 ## Falas no topo e diálogos não são cabeçalhos — beta 0.4.23
 - Evita converter parágrafos curtos no topo da página em logotipos/cabeçalhos gráficos, exigindo texto claramente em caixa alta.
