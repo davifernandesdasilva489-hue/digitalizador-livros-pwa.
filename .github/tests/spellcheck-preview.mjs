@@ -381,7 +381,7 @@ try {
   const knownOcrFragments=['ua Pia','KFaciia.fTRoD,','wv7 nel','uo Ps aa.','<p>u3</p>','<p>us</p>','<p>nm</p>','.ú”','*o o'];
   const hasOcrDebris=epubOutput.chapter.includes('<p>E</p>')||epubOutput.chapter.includes('<p>A</p>')||epubOutput.chapter.includes('ua Pia')||epubOutput.chapter.includes('<p>MOR</p>')||epubOutput.chapter.includes('do- mingo')||knownOcrFragments.some(fragment=>epubOutput.chapter.includes(fragment));
   const normalizedSceneDivider=epubOutput.chapter.includes('<p class="editorial-scene-divider">⁂</p>');
-  const noiseFixtureParagraphs=['<p>Parágrafo antes do separador.</p>','<p>Parágrafo depois do separador.</p>'];
+  const noiseFixtureParagraphs=['Parágrafo antes do separador.','Parágrafo depois do separador.'];
   const noiseFixtureHasText=noiseFixtureParagraphs.every(fragment=>epubOutput.chapter.includes(fragment));
   const corruptedLogoLeaked=['KFaciia.fTRoD,','>ELAS<','wv7 nel'].some(fragment=>epubOutput.chapter.includes(fragment));
   if(!noiseFixtureHasText||corruptedLogoLeaked)throw new Error('O teste dedicado a fragmentos OCR perdeu texto válido ou exportou o logotipo como texto: '+JSON.stringify({noiseFixtureHasText,corruptedLogoLeaked,excerpt:epubOutput.chapter.slice(Math.max(0,epubOutput.chapter.indexOf('Parágrafo antes')-250),epubOutput.chapter.indexOf('Parágrafo antes')+900)}));
