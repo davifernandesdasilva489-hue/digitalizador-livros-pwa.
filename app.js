@@ -854,9 +854,11 @@ $('visualRegionList').addEventListener('click',event=>{
         if(/^\d{1,4}$/u.test(recognized)){region.text=recognized;if(!page.printedPage)page.printedPage=recognized;}
       }else if(isInsignificantVisualFragment(page,region)){
         nextSource='contrast-artifact';nextKind='ignore';nextLabel='Fragmento visual residual descartado automaticamente';
-      }else if((region.source==='ocr-header'||(recognized&&y<.16))&&runningHeaderText){
-        nextSource='ocr-header';nextKind='graphic';nextLabel='Cabeçalho / logotipo em caixa alta preservado como imagem';
-        region.text=classificationText;
+      }else if((region.source==='ocr-header'&&!dialogicText)||(recognized&&y<.16&&runningHeaderText&&!dialogicText)){
+        // A região já foi criada a partir das caixas superiores do OCR.
+        // Não a rebaixa a texto só porque o logotipo contém letras decorativas ilegíveis.
+        nextSource='ocr-header';nextKind='graphic';nextLabel='Logotipo / cabeçalho preservado como imagem';
+        if(classificationText)region.text=classificationText;
       }else if((region.source==='ocr-heading'||(recognized&&y>=.14&&y<.5&&regionWidth<.82&&Math.abs(center-width/2)<width*.25&&recognized.length<=90))&&!dialogicText){
         nextSource='ocr-heading';nextKind='heading';nextLabel='Título identificado automaticamente';
         region.text=classificationText;
@@ -1101,14 +1103,19 @@ $('visualRegionList').addEventListener('click',event=>{
   function legacyEditorialRoleKey(text,index) {
     return String(index)+':'+comparableParagraphText(text);
   }
+  function isOcrSceneDividerText(value){
+    const text=String(value||'').trim().replace(/[.!?…]+$/u,'').replace(/\s+/gu,' ');
+    return /^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)
+      ||/^\*\s*[oO·•]\s+[oO·•]$/u.test(text);
+  }
   function inferEditorialRole(block,page,typicalHeight) {
     const text=String(block.text||'').trim(),box=block.bbox,layout=page&&page.ocrLayout;
     const width=Number(layout&&layout.imageWidth),height=Number(layout&&layout.imageHeight);
     if(!text||!box||!width||!height)return {role:'body',reason:''};
     const boxWidth=box.x1-box.x0,boxHeight=box.y1-box.y0,center=(box.x0+box.x1)/2;
     const centered=Math.abs(center-width/2)<=width*.17;
-    if(centered&&/^(?:\*\s*){2,}$|^(?:⁂|❦|❧|✦|✧|◆|◇|•|—|―|_){1,8}$/u.test(text)) {
-      return {role:'scene-divider',reason:'Símbolo isolado e centralizado.'};
+    if(isOcrSceneDividerText(text)) {
+      return {role:'scene-divider',reason:'Separador editorial reconhecido, inclusive com ruído de OCR.'};
     }
     if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.82&&boxWidth<=width*.16) {
       return {role:'folio',reason:'Número curto próximo ao rodapé.'};
@@ -1238,7 +1245,7 @@ $('visualRegionList').addEventListener('click',event=>{
     if(block.role==='caption')return '<p class="editorial-caption">'+text+'</p>';
     if(block.role==='running-header')return '<p class="editorial-running-header">'+text+'</p>';
     if(block.role==='folio')return '<p class="editorial-folio">'+text+'</p>';
-    if(block.role==='scene-divider')return '<p class="editorial-scene-divider">'+text+'</p>';
+    if(block.role==='scene-divider')return '<p class="editorial-scene-divider">⁂</p>';
     return '<p>'+text+'</p>';
   }
   function editorialStyleCss() {
@@ -1270,18 +1277,38 @@ $('visualRegionList').addEventListener('click',event=>{
     if(b&&width&&height&&(b.y0/height<.09||b.y0/height>.9))return true;
     return false;
   }
+  function isLikelyOcrNoiseFragment(value,commonShortWords){
+    const raw=String(value||'').trim();
+    if(!raw||raw.length>24||isOcrSceneDividerText(raw))return false;
+    const tokens=raw.toLocaleLowerCase('pt-BR').match(/[\p{L}\p{N}]+/gu)||[];
+    if(!tokens.length)return raw.length<=3;
+    const dictionary=state.spellDictionary;
+    const known=token=>commonShortWords.has(token)||!!(dictionary?.loaded&&dictionary.check(token));
+    const allUnknown=tokens.every(token=>!known(token));
+    if(!allUnknown)return false;
+    const compact=raw.replace(/[^\p{L}\p{N}]/gu,'');
+    const hasDigit=/\p{N}/u.test(raw);
+    const mixedCase=/\p{Ll}\p{Lu}/u.test(raw);
+    const isolatedTinyWord=tokens.length===1&&tokens[0].length<=2&&compact.length<=3;
+    const tinyTokenCluster=tokens.length>=2&&tokens.length<=4&&tokens.every(token=>token.length<=3);
+    const isolatedUnknownGlyph=tokens.length===1&&tokens[0].length===1&&compact.length===1;
+    return hasDigit||mixedCase||isolatedTinyWord||tinyTokenCluster||isolatedUnknownGlyph;
+  }
   function cleanOcrExportParagraphs(paragraphs){
     const source=(paragraphs||[]).map(value=>String(value||'').trim()).filter(Boolean);
     const output=[];
-    const commonShortWords=new Set(['a','e','o','as','os','um','uma','de','do','da','dos','das','em','na','no','nas','nos','eu','me','te','se','ao','aos','ou','ah','oi','sim','não','que']);
+    const commonShortWords=new Set(['a','e','o','as','os','um','uma','de','do','da','dos','das','em','na','no','nas','nos','eu','me','te','se','ao','aos','ou','ah','oi','sim','não','que','é','há','lá','já','cá','tá','tô','né','só','vê','vi','vá','dá','pô','tu','ui','eh','ei','aí','foi','vai','vem','era','pra']);
     for(let i=0;i<source.length;i++){
       const text=source[i];
+      if(isOcrSceneDividerText(text)){
+        output.push('⁂');
+        continue;
+      }
+      if(isLikelyOcrNoiseFragment(text,commonShortWords))continue;
       if(/^[\p{L}]$/u.test(text)&&!/[.!?…“”"'‘’]/u.test(text)){
         const letter=text.toLocaleLowerCase('pt-BR'),previous=output[output.length-1]||'',next=source[i+1]||'';
         if(previous&&previous.trim().slice(-1).toLocaleLowerCase('pt-BR')===letter)continue;
         if(next&&/^\p{Ll}/u.test(next)){
-          // An isolated A between an unfinished sentence and a lowercase continuation
-          // is a frequent OCR remnant at the top of a photographed page.
           if(letter==='a'&&previous&&!/[.!?…]["'”’)\]]*$/u.test(previous))continue;
           source[i+1]=text+' '+next;
           continue;
