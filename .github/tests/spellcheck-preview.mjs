@@ -484,8 +484,10 @@ try {
   await backupDownload.saveAs(backupPath);
   const backupPayload = JSON.parse(await readFile(backupPath, 'utf8'));
   const backupEditorialPage=backupPayload.project.pages.find(item=>item.id==='duas-colunas');
-  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 8 ||
+  const backupNoisePage=backupPayload.project.pages.find(item=>item.id==='residuos-ocr');
+  if (backupPayload.format !== 'digitalizador-backup-v1' || backupPayload.project.pages.length !== 9 ||
       !backupPayload.project.pages.every(item => item.imageBlob === null || item.imageBlob.startsWith('data:')) ||
+      !backupNoisePage?.imageBlob?.startsWith('data:') ||
       !(backupEditorialPage?.editorialRoles||[]).some(item=>item.role==='caption'&&item.key==='block:manual-caption')) {
     throw new Error('O backup JSON não preservou a estrutura e as imagens do projeto.');
   }
