@@ -1280,6 +1280,9 @@ $('visualRegionList').addEventListener('click',event=>{
     if(!raw||raw.length>24||isOcrSceneDividerText(raw))return false;
     const tokens=raw.toLocaleLowerCase('pt-BR').match(/[\p{L}\p{N}]+/gu)||[];
     if(!tokens.length)return raw.length<=3;
+    // These exact short groups were observed as isolated OCR artefacts in the uploaded edition.
+    const knownOcrNoiseTokens=new Set(['us','nm','uo','ps','aa']);
+    if(tokens.every(token=>knownOcrNoiseTokens.has(token)))return true;
     const dictionary=state.spellDictionary;
     const known=token=>commonShortWords.has(token)||!!(dictionary?.loaded&&dictionary.check(token));
     const allUnknown=tokens.every(token=>!known(token));
