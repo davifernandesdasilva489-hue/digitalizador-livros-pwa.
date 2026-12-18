@@ -1111,12 +1111,10 @@ $('visualRegionList').addEventListener('click',event=>{
   function inferEditorialRole(block,page,typicalHeight) {
     const text=String(block.text||'').trim(),box=block.bbox,layout=page&&page.ocrLayout;
     const width=Number(layout&&layout.imageWidth),height=Number(layout&&layout.imageHeight);
+    if(isOcrSceneDividerText(text))return {role:'scene-divider',reason:'Separador editorial reconhecido, inclusive com ruído de OCR.'};
     if(!text||!box||!width||!height)return {role:'body',reason:''};
     const boxWidth=box.x1-box.x0,boxHeight=box.y1-box.y0,center=(box.x0+box.x1)/2;
     const centered=Math.abs(center-width/2)<=width*.17;
-    if(isOcrSceneDividerText(text)) {
-      return {role:'scene-divider',reason:'Separador editorial reconhecido, inclusive com ruído de OCR.'};
-    }
     if(/^\d{1,4}$/u.test(text)&&box.y0>=height*.82&&boxWidth<=width*.16) {
       return {role:'folio',reason:'Número curto próximo ao rodapé.'};
     }
