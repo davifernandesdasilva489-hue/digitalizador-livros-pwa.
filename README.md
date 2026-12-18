@@ -1,3 +1,10 @@
+# Digitalizador de Livros — beta 0.4.25
+## Preservação de números de abertura de capítulo — beta 0.4.25
+- Mantém algarismos isolados de 1 a 99 para que não sejam descartados como fragmentos de OCR.
+- Identifica números centralizados na região superior como possíveis marcadores de abertura de capítulo, sem confundi-los com fólios no rodapé.
+- Quando há geometria do OCR, remove números impressos somente quando a posição corresponde ao rodapé; projetos antigos sem coordenadas mantêm a heurística anterior.
+- Inclui regressões no Chromium para confirmar a presença do marcador “4” e do título “Quatro” nas saídas EPUB e PDF.
+
 # Digitalizador de Livros — beta 0.4.24
 ## Fragmentos de OCR e separadores editoriais — beta 0.4.24
 - Remove resíduos curtos de OCR, incluindo letras/símbolos espúrios, sequências alfanuméricas e grupos de tokens sem correspondência no dicionário pt-BR.
@@ -162,7 +169,7 @@ Documentação oficial: https://docs.github.com/en/pages/getting-started-with-gi
 ## Limitações conhecidas
 
 - A organização automática usa nomes de arquivos em ordem natural e a sequência de origem do PDF. O número impresso da página é opcional e serve como metadado editorial, não é exigido para ordenar.
-- A divisão em capítulos é definida pelo campo de capítulo de cada página; ainda não há detector automático de abertura de capítulo.
+- A divisão de páginas entre capítulos continua definida pelo campo de capítulo de cada página. A identificação de um número/título na exportação preserva a estrutura editorial, mas não atribui automaticamente as páginas ao capítulo correspondente.
 - A exportação PDF usa a função de impressão do navegador; selecione “Salvar como PDF” na caixa de impressão do Android/Chrome.
 - A exportação EPUB/PDF reúne os parágrafos das fotografias em fluxo contínuo por capítulo, sem inserir rótulos automáticos como “Captura 1” nem quebras artificiais entre fotos. A diagramação final depende do leitor EPUB ou das configurações de impressão.
 - O aplicativo informa quando uma nova versão do shell foi ativada e oferece um botão para recarregar. O cache do shell é versionado; dependências carregadas de CDNs continuam sujeitas à disponibilidade da rede.
